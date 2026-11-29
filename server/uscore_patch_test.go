@@ -246,9 +246,12 @@ func TestRegisterDefaultResourceTypesAndOpenAPISchemas(t *testing.T) {
 
 func openTestPostgres(t *testing.T) *sql.DB {
 	t.Helper()
-	dsn := os.Getenv("FLINT_TEST_POSTGRES_DSN")
+	dsn := strings.TrimSpace(os.Getenv("FLINT_TEST_POSTGRES_DSN"))
 	if dsn == "" {
-		dsn = "postgres://flint:flint@localhost:5432/flint?sslmode=disable"
+		if canUseMemPGFallback(t.Name()) {
+			return openMemPostgres(t)
+		}
+		t.Skip("skipping postgres integration test: FLINT_TEST_POSTGRES_DSN not set")
 	}
 	db, err := sql.Open("postgres", dsn)
 	if err != nil {

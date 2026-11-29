@@ -136,7 +136,7 @@ func TestOfficialHL7R4TestScriptCorpus(t *testing.T) {
 
 	if dsn := strings.TrimSpace(os.Getenv("FLINT_TEST_POSTGRES_DSN")); dsn != "" {
 		t.Run("PostgreSQL", func(t *testing.T) {
-			db, err := sql.Open("pgx", dsn)
+			db, err := sql.Open("postgres", dsn)
 			require.NoError(t, err)
 			defer db.Close()
 			ctx := t.Context()
