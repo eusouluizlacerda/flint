@@ -1,6 +1,6 @@
 # Flint — Decoupled FHIR R4 API & Pluggable Clinical Storage Engine
 
-[![Release](https://img.shields.io/badge/Release-v0.7.2-f97316)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/Release-v0.7.3-f97316)](CHANGELOG.md)
 [![CI](https://github.com/flint-fhir/flint/actions/workflows/ci.yml/badge.svg)](https://github.com/flint-fhir/flint/actions/workflows/ci.yml)
 [![HL7 Inferno](https://github.com/flint-fhir/flint/actions/workflows/inferno.yml/badge.svg)](https://github.com/flint-fhir/flint/actions/workflows/inferno.yml)
 [![Conformance](https://img.shields.io/badge/%24certify-144%2F144%20Checks-22c55e)](pkg/certify/certify.go)
@@ -10,7 +10,7 @@
 [![Website](https://img.shields.io/badge/Website-flint--fhir.github.io-f97316?logo=github)](https://flint-fhir.github.io/flint/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
-**Flint** (`v0.7.2`) is an open-source, high-throughput **HL7 FHIR R4 API and clinical interoperability engine** written in Go. Flint strictly separates its **storage-agnostic FHIR R4 API & Clinical Layer** ([`server/`](server/), [`pkg/`](pkg/)) from its **Pluggable Persistence & Analytical Plane** ([`store/`](store/)):
+**Flint** (`v0.7.3`) is an open-source, high-throughput **HL7 FHIR R4 API and clinical interoperability engine** written in Go. Flint strictly separates its **storage-agnostic FHIR R4 API & Clinical Layer** ([`server/`](server/), [`pkg/`](pkg/)) from its **Pluggable Persistence & Analytical Plane** ([`store/`](store/)):
 
 1. **Storage-Agnostic FHIR R4 API Layer (`server/`)**: Speaks standard FHIR JSON, **bidirectional HL7 FHIR R4 XML (`application/fhir+xml`, `_format=xml`)**, **HL7 v2.x ER7 & MLLP v1 (`$ingest-hl7v2`, `--mllp-addr`)**, **bidirectional C-CDA R2.1 CCD (`$import-ccda`, `Patient/$ccda`)**, NDJSON, CSV/TSV, **SMART-authorized Model Context Protocol (`POST|GET /fhir/r4/{tenant}/$mcp` & `flint-mcp` stdio)**, and **zero-JSON binary `google/fhir` Proto3 over HTTP** (`application/x-protobuf`, `application/fhir+protobuf`). Owns SMART on FHIR v2 OAuth2/PKCE/EHR Launch/OIDC/Backend Services/UDAP, **HL7 SMART Health Links (`Patient/{id}/$shlink`, `/shlink/{id}/manifest` with RFC 7516 `dir`+`A256GCM` JWE & SVG QR)**, **stateless multi-replica clustering**, **W3C `traceparent` OpenTelemetry (`OTLP/HTTP`) distributed tracing**, ASTM E2147 `AuditEvent` logging, `StructureDefinition`/`ValueSet`/FHIRPath R4 validation (including slicing discriminators, semantic type-checking & optional LRU/TTL cached **external terminology server federation** via `--tx-server-url` / `FLINT_TX_SERVER_URL`), startup/runtime **HL7 FHIR NPM (`.tgz`) IG package loading** (`--ig-package`, `POST /$install-ig`), ACID `Bundle` coordination, **real-time RFC 6455 WebSocket (`$subscriptions-ws`, `$bind-ws`) & CNCF CloudEvents v1.0 `Subscription` streaming**, UCUM unit normalization, **35+ National HL7 Implementation Guides (130+ `$` operations)**, **HL7 SQL-on-FHIR v2 (`ViewDefinition/$run`, `$export`, and multi-dialect `$sql` compiler)**, `TestScript/$evaluate`, and a built-in **144-check `$certify` conformance harness**—with zero SQL dialect or database driver coupling.
 2. **Pluggable Storage & Analytical Plane (`store.Store` + `store.AnalyticalStore`)**: Run the exact same `flintd` binary over **PostgreSQL 15+** (ACID OLTP + physical schema-per-tenant isolation), **Embedded SQLite WAL** (pure-Go `CGO_ENABLED=0`, zero external dependencies, `:memory:` or single file), **Apache Doris MPP** (Unique Key Merge-on-Write columnar + inverted indexes), or **Real-Time Hybrid OLTP + OLAP (`store.HybridStore`)** (`--store=postgres --analytics-store=doris|sqlite`) with **100% API and certification parity**.
@@ -25,7 +25,7 @@ All 146 FHIR R4 domain models and search index extractors are compiled directly 
 
 Traditional FHIR servers (e.g. HAPI FHIR, Medplum) entangle HTTP/clinical semantics directly with database-specific `JSONB` queries, incurring heavy runtime parsing overhead and locking deployments to a single database:
 
-| Dimension | Traditional FHIR Servers | Flint (`v0.7.2`) |
+| Dimension | Traditional FHIR Servers | Flint (`v0.7.3`) |
 |:----------|:-------------------------|:-----------------|
 | **Architectural Boundary** | HTTP handlers coupled to RDBMS-specific JSONB SQL (`->>`, `@>`) | **Strict two-plane split**: storage-agnostic FHIR R4 API (`server/`) over narrow `store.Store` & `store.AnalyticalStore` Go interfaces |
 | **Wire & At-Rest Format** | Text JSON over HTTP + heavy `JSONB` table sprawl | **JSON + FHIR XML + Binary Proto3 HTTP wire** & **100% Zero-JSON Proto3 storage** (**16× wire reduction**, 124B vs ~2KB) |
@@ -161,7 +161,7 @@ brew install flint-fhir/tap/flint
 curl -fsSL https://raw.githubusercontent.com/flint-fhir/flint/main/install.sh | sh
 
 # C) Install from source with Go 1.26+ (CGO_ENABLED=0)
-CGO_ENABLED=0 go install github.com/flint-fhir/flint/cmd/flintd@v0.7.2
+CGO_ENABLED=0 go install github.com/flint-fhir/flint/cmd/flintd@v0.7.3
 
 # Start flintd backed by embedded SQLite WAL (use :memory: for ephemeral sandboxes)
 flintd --store=sqlite --sqlite-dsn=flint.db
@@ -207,7 +207,7 @@ docker compose --profile seed up -d
 Once running, open:
 * **Interactive SMART v2 Sandbox & Clinical Recipe Runner (`$docs`)**: [http://localhost:8080/fhir/r4/demo/$docs](http://localhost:8080/fhir/r4/demo/$docs)
 * **Live 144-Check Conformance `TestReport` (`$certify`)**: [http://localhost:8080/fhir/r4/demo/$certify](http://localhost:8080/fhir/r4/demo/$certify)
-* **Proto-Compiled OpenAPI 3.1.0 Spec (`v0.7.2`)**: [http://localhost:8080/fhir/r4/demo/openapi.json](http://localhost:8080/fhir/r4/demo/openapi.json)
+* **Proto-Compiled OpenAPI 3.1.0 Spec (`v0.7.3`)**: [http://localhost:8080/fhir/r4/demo/openapi.json](http://localhost:8080/fhir/r4/demo/openapi.json)
 
 ### Option 3: Container Image (`ghcr.io/flint-fhir/flint`)
 
@@ -216,18 +216,18 @@ Run the prebuilt multi-arch container (`linux/amd64`, `linux/arm64`) over SQLite
 ```bash
 # A) Zero-dependency container with embedded SQLite WAL
 docker run --rm -p 8080:8080 \
-  ghcr.io/flint-fhir/flint:0.7.2 --store=sqlite --sqlite-dsn=/tmp/flint.db
+  ghcr.io/flint-fhir/flint:0.7.3 --store=sqlite --sqlite-dsn=/tmp/flint.db
 
 # B) Production PostgreSQL OLTP (auto-applies embedded migrations on startup)
 docker run --rm -p 8080:8080 \
   -e FLINT_POSTGRES_DSN="postgres://flint:flint@host.docker.internal:5432/flint?sslmode=disable" \
-  ghcr.io/flint-fhir/flint:0.7.2
+  ghcr.io/flint-fhir/flint:0.7.3
 
 # C) Hybrid OLTP (PostgreSQL) + MPP OLAP (Apache Doris)
 docker run --rm -p 8080:8080 \
   -e FLINT_POSTGRES_DSN="postgres://flint:flint@host.docker.internal:5432/flint?sslmode=disable" \
   -e FLINT_DORIS_DSN="root:@tcp(host.docker.internal:9030)/flint" \
-  ghcr.io/flint-fhir/flint:0.7.2 --store=postgres --analytics-store=doris
+  ghcr.io/flint-fhir/flint:0.7.3 --store=postgres --analytics-store=doris
 ```
 
 Seed the US Core `"demo"` cohort or run the 144-check certification CLI using the same container image:
@@ -235,11 +235,11 @@ Seed the US Core `"demo"` cohort or run the 144-check certification CLI using th
 ```bash
 # Seed the 62-resource US Core v6.1.0 & v7.0.0 + HL7 IPA cohort into tenant "demo"
 docker run --rm --entrypoint /usr/local/bin/seed \
-  ghcr.io/flint-fhir/flint:0.7.2 -url http://host.docker.internal:8080 -tenant demo
+  ghcr.io/flint-fhir/flint:0.7.3 -url http://host.docker.internal:8080 -tenant demo
 
 # Run the 144-check conformance certification suite (10 suites)
 docker run --rm --entrypoint /usr/local/bin/certify \
-  ghcr.io/flint-fhir/flint:0.7.2 -url http://host.docker.internal:8080 -tenant demo
+  ghcr.io/flint-fhir/flint:0.7.3 -url http://host.docker.internal:8080 -tenant demo
 ```
 
 ### Runtime Configuration (`flintd` CLI Flags & Environment Variables)
@@ -724,7 +724,7 @@ flint/
 ├── ingest/               # [Add-On] Temporal IngestFHIRBundle workflow & activities
 ├── analytics/            # [Add-On] SQLMesh clinical dimensional lakehouse models & DuckDB unit tests
 ├── install.sh            # Zero-dependency SHA-256 verified POSIX binary installer
-├── CHANGELOG.md          # Release history (v0.1.0 -> v0.7.2)
+├── CHANGELOG.md          # Release history (v0.1.0 -> v0.7.3)
 ├── flake.nix             # Hermetic Nix development environment (Go 1.26, Buf, Atlas, golangci-lint)
 ├── lefthook.yml          # Git pre-commit & pre-push hooks
 └── Taskfile.yaml         # Project workflow automation tasks

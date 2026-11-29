@@ -807,3 +807,110 @@ func TestSecurityHardening_OpenBaoWorkloadSubjectClaimAndTenantHeader(t *testing
 	assert.True(t, auds[0].OperatorCrossTenant)
 	assert.Equal(t, openbaoIssuer, auds[0].AgentIssuer)
 }
+
+func TestSecurityHardening_OpenBaoPerIssuerRoleToScopesIsolation(t *testing.T) {
+	sharedKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	jwksRaw, err := json.Marshal(auth.JWKSet{Keys: []auth.JWK{testRSAPublicJWK("iso-1", &sharedKey.PublicKey)}})
+	require.NoError(t, err)
+
+	openbaoIssuer := "https://openbao.openbao-system:8200/v1/identity/oidc"
+	humanIssuer := "https://id.dev.azra-ai.com"
+
+	val, err := auth.NewTrustDocValidator(auth.TrustDocConfig{
+		RoleToScopes: map[string]string{
+			"tenant-admin": "system/*.*",
+			"clinician":    "user/Patient.rs",
+		},
+		Document: auth.TrustDocument{
+			Issuers: []auth.TrustIssuer{
+				{
+					Issuer:            openbaoIssuer,
+					Audiences:         []string{"azra-fhir"},
+					JWKS:              jwksRaw,
+					SigningAlgorithms: []string{"RS256"},
+					Claims: auth.TrustClaims{
+						Shape:        auth.TrustClaimShapeList,
+						SubjectClaim: "workload",
+						TenantsClaim: "tenants",
+						RolesClaim:   "permissions",
+					},
+					RoleToScopes: map[string]string{
+						"fhir:write": "system/*.cruds",
+					},
+				},
+				{
+					Issuer:            humanIssuer,
+					Audiences:         []string{"flint"},
+					JWKS:              jwksRaw,
+					SigningAlgorithms: []string{"RS256"},
+					Claims: auth.TrustClaims{
+						Shape:        auth.TrustClaimShapeList,
+						TenantsClaim: "tenants",
+						RolesClaim:   "roles",
+					},
+					RoleToScopes: nil,
+				},
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	_, _, ts := newHardeningSQLiteServer(t, "", server.SecurityPolicy{
+		RequireAuth:                     true,
+		RequireTenantClaim:              true,
+		RequireTenantHeader:             true,
+		TenantHeaderName:                server.DefaultTenantHeaderName,
+		DisableUnauthenticatedEndpoints: true,
+	}, val)
+
+	now := time.Now()
+	baoValidTok := signTestRS256(t, "iso-1", sharedKey, map[string]any{
+		"iss":         openbaoIssuer,
+		"sub":         "00000000-0000-0000-0000-000000000099",
+		"workload":    "first-fhir-worker",
+		"tenants":     []string{"dev"},
+		"permissions": []string{"fhir:write"},
+		"aud":         "azra-fhir",
+		"exp":         now.Add(5 * time.Minute).Unix(),
+	})
+	rBaoCreate, _ := doHardeningReq(t, http.MethodPost, ts.URL+"/fhir/r4/Patient", map[string]string{
+		"Authorization":                "Bearer " + baoValidTok,
+		server.DefaultTenantHeaderName: "dev",
+	}, map[string]any{
+		"resourceType": "Patient",
+		"name":         []map[string]any{{"family": "IsolatedBao"}},
+	})
+	assert.Equal(t, http.StatusCreated, rBaoCreate.StatusCode)
+
+	// OpenBao token carrying global "tenant-admin" role must fail closed (403) because explicit roleToScopes isolates it
+	baoLeakTok := signTestRS256(t, "iso-1", sharedKey, map[string]any{
+		"iss":         openbaoIssuer,
+		"sub":         "00000000-0000-0000-0000-000000000099",
+		"workload":    "first-fhir-worker",
+		"tenants":     []string{"dev"},
+		"permissions": []string{"tenant-admin"},
+		"aud":         "azra-fhir",
+		"exp":         now.Add(5 * time.Minute).Unix(),
+	})
+	rBaoLeak, _ := doHardeningReq(t, http.MethodGet, ts.URL+"/fhir/r4/Patient", map[string]string{
+		"Authorization":                "Bearer " + baoLeakTok,
+		server.DefaultTenantHeaderName: "dev",
+	}, nil)
+	assert.Equal(t, http.StatusForbidden, rBaoLeak.StatusCode)
+
+	// Human IdP with omitted roleToScopes still inherits global "tenant-admin" -> 200 OK
+	humanTok := signTestRS256(t, "iso-1", sharedKey, map[string]any{
+		"iss":     humanIssuer,
+		"sub":     "human-admin-1",
+		"tenants": []string{"dev"},
+		"roles":   []string{"tenant-admin"},
+		"aud":     "flint",
+		"exp":     now.Add(5 * time.Minute).Unix(),
+	})
+	rHuman, _ := doHardeningReq(t, http.MethodGet, ts.URL+"/fhir/r4/Patient", map[string]string{
+		"Authorization":                "Bearer " + humanTok,
+		server.DefaultTenantHeaderName: "dev",
+	}, nil)
+	assert.Equal(t, http.StatusOK, rHuman.StatusCode)
+}

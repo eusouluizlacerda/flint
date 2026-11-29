@@ -1,6 +1,6 @@
 [project]
 name = "flint-analytics"
-version = "0.7.2"
+version = "0.7.3"
 description = "Flint Horizon 2 Clinical Dimensional Lakehouse (SQLMesh on Iceberg / DuckDB)"
 requires-python = ">=3.11"
 dependencies = [

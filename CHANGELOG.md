@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-11-28
+
+### Security
+
+- **Per-Issuer `roleToScopes` Isolation in `TrustDocValidator` (`pkg/auth/validator_trustdoc.go`)**:
+  - When a `TrustIssuer` explicitly defines `roleToScopes` (non-`nil`, including an empty map `{}`), `NewTrustDocValidator` now isolates that issuer to **only** its explicit `roleToScopes` map instead of merging document-level and global `FLINT_OIDC_ROLE_TO_SCOPES` mappings.
+  - Issuers omitting `roleToScopes` (`nil`) preserve full backwards compatibility by inheriting `cfg.RoleToScopes` and `Document.RoleToScopes`, preventing global human IdP role names (e.g. Zitadel roles) from accidentally granting scopes to workload issuers such as OpenBao.
+  - Added unit and fail-closed HTTP E2E regression tests (`TestTrustDocValidatorPerIssuerRoleToScopesIsolation` in `pkg/auth/validator_trustdoc_test.go`, `TestSecurityHardening_OpenBaoPerIssuerRoleToScopesIsolation` in `server/security_hardening_test.go`).
+
+### Changed
+
+- Synchronized runtime, container, OCI Helm chart (`deploy/helm/flint/Chart.yaml`), installer, analytics (`analytics/pyproject.toml` & `analytics/uv.lock`), OpenAPI 3.1.0, `CapabilityStatement.software.version`, and public website version reporting to `0.7.3`.
+
 ## [0.7.2] - 2026-11-24
 
 ### Fixed
