@@ -39,6 +39,11 @@ ENV['ASYNC_JOBS'] = 'false'
 ENV['INFERNO_DISABLE_TLS_TEST'] ||= 'true'
 ENV['FHIR_RESOURCE_VALIDATOR_URL'] ||= 'http://127.0.0.1:14568'
 ENV['FHIRPATH_URL'] ||= ENV['FHIR_RESOURCE_VALIDATOR_URL']
+ONLY_SUITES = ENV.fetch('INFERNO_ONLY_SUITES', '').split(',').map(&:strip).reject(&:empty?)
+
+def suite_selected?(label)
+  ONLY_SUITES.empty? || ONLY_SUITES.include?(label.to_s)
+end
 
 FileUtils.mkdir_p(File.join(__dir__, 'data'))
 $LOAD_PATH.unshift(File.join(__dir__, 'lib')) unless $LOAD_PATH.include?(File.join(__dir__, 'lib'))
@@ -779,6 +784,10 @@ def execute_inferno_target(
   auto_radio_true: false,
   populate_defaults: false
 )
+  unless suite_selected?(label)
+    puts ">>> Skipping #{label} (not in INFERNO_ONLY_SUITES)"
+    return nil
+  end
   suites_repo   = Inferno::Repositories::TestSuites.new
   tests_repo    = Inferno::Repositories::Tests.new
   sessions_repo = Inferno::Repositories::TestSessions.new
@@ -1286,7 +1295,7 @@ if ipa_suite && ENV['INFERNO_SKIP_IPA'] != 'true'
 end
 
 ips_suite = Inferno::Repositories::TestSuites.new.find('ips')
-if ips_suite && ENV['INFERNO_SKIP_IPS'] != 'true'
+if ips_suite && ENV['INFERNO_SKIP_IPS'] != 'true' && suite_selected?('ips_v110')
   unless access_token.empty?
     auth_hdr = { 'Authorization' => "Bearer #{access_token}" }
     Array(ips_suite.groups).each do |grp|
@@ -1995,7 +2004,7 @@ if shc_vacc_suite && ENV['INFERNO_SKIP_SHC_VACCINATION'] != 'true'
 end
 
 smart_udap_suite = Inferno::Repositories::TestSuites.new.find('smart_udap_harmonization')
-if smart_udap_suite && ENV['INFERNO_SKIP_SMART_UDAP'] != 'true'
+if smart_udap_suite && ENV['INFERNO_SKIP_SMART_UDAP'] != 'true' && suite_selected?('smart_udap_harmonization')
   smart_udap_pki = FlintTrack8Payloads.mint_udap_pki!(
     flint_base_url: flint_base_url,
     flint_fhir_url: flint_fhir_url
@@ -2049,7 +2058,7 @@ if uds_suite && ENV['INFERNO_SKIP_UDS_PLUS'] != 'true'
 end
 
 athome_suite = Inferno::Repositories::TestSuites.new.find('at_home_test_kit')
-if athome_suite && ENV['INFERNO_SKIP_AT_HOME'] != 'true'
+if athome_suite && ENV['INFERNO_SKIP_AT_HOME'] != 'true' && suite_selected?('at_home_in_vitro_v100')
   home_lab_bundle = fetch_flint_json_bundle!("#{flint_fhir_url}/Patient/#{launch_patient_id}/$home-lab-report", access_token)
   runs << execute_inferno_target(
     **common_ctx,
@@ -2085,7 +2094,7 @@ if cpds_access_suite && ENV['INFERNO_SKIP_CPDS'] != 'true'
 end
 
 cpds_report_suite = Inferno::Repositories::TestSuites.new.find('cpds_report_generation')
-if cpds_report_suite && ENV['INFERNO_SKIP_CPDS'] != 'true'
+if cpds_report_suite && ENV['INFERNO_SKIP_CPDS'] != 'true' && suite_selected?('cpds_report_generation_v101')
   cpds_bundle_json = fetch_flint_json_bundle!("#{flint_fhir_url}/Patient/pat-alice-001/$pathology-exchange-bundle", access_token)
   runs << execute_inferno_target(
     **common_ctx,
@@ -2126,7 +2135,7 @@ if ccrr_ehr_suite && ENV['INFERNO_SKIP_CCRR'] != 'true'
 end
 
 ccrr_report_suite = Inferno::Repositories::TestSuites.new.find('ccrr_v100_report_generation')
-if ccrr_report_suite && ENV['INFERNO_SKIP_CCRR'] != 'true'
+if ccrr_report_suite && ENV['INFERNO_SKIP_CCRR'] != 'true' && suite_selected?('ccrr_v100_report_generation')
   ccrr_tenant = ENV.fetch('FLINT_CCRR_TENANT', 'ccrr')
   ccrr_fhir_url = "#{flint_base_url}/fhir/r4/#{ccrr_tenant}"
   ccrr_bundle_json = fetch_flint_json_bundle!("#{ccrr_fhir_url}/Patient/pat-ccrr-001/$cancer-registry-report", access_token)
@@ -2181,14 +2190,24 @@ if usqc_v100_suite && ENV['INFERNO_SKIP_USQC'] != 'true'
   )
 end
 
+runs.compact!
+raise "No Inferno suites matched INFERNO_ONLY_SUITES=#{ONLY_SUITES.join(',')}" if runs.empty?
+
+validator_url = ENV.fetch('FHIR_RESOURCE_VALIDATOR_URL', '')
+validator_mode = validator_url.include?("127.0.0.1:#{ENV.fetch('VALIDATOR_BRIDGE_PORT', '14568')}") ? 'flint-bridge' : 'external'
+tls_test_enabled = ENV.fetch('INFERNO_DISABLE_TLS_TEST', 'true') != 'true'
+
 summary = {
   generated_at: Time.now.utc.iso8601,
   flint_fhir_url: flint_fhir_url,
+  validator_url: validator_url,
+  validator_mode: validator_mode,
+  tls_test_enabled: tls_test_enabled,
   suites: runs.map { |r| r.reject { |k, _| k == :tests } }
 }
 File.write(File.join(artifacts_dir, 'summary.json'), JSON.pretty_generate(summary))
 
-puts "\n================ HL7 INFERNO HEADLESS SCORECARD ================"
+puts "\n================ HL7 INFERNO HEADLESS SCORECARD (validator=#{validator_mode}, tls=#{tls_test_enabled}) ================"
 failed_suites = []
 runs.each do |r|
   c = r[:counts]

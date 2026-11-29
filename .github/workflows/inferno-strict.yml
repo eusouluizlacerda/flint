@@ -1,0 +1,168 @@
+name: HL7 Inferno Strict Conformance (Java Validator + TLS)
+
+on:
+  schedule:
+    - cron: '0 7 * * *'
+  workflow_dispatch:
+    inputs:
+      suites:
+        description: 'Optional comma-separated INFERNO_ONLY_SUITES filter (leave empty for matrix batches)'
+        required: false
+        default: ''
+  pull_request:
+    branches: [main]
+    paths:
+      - 'deploy/inferno/**'
+      - '.github/workflows/inferno-strict.yml'
+      - 'cmd/flintd/**'
+      - 'cmd/seed/**'
+      - 'server/**'
+      - 'pkg/validation/**'
+
+jobs:
+  inferno-strict:
+    name: Strict Inferno (Java Validator + TLS) [${{ matrix.batch }}]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - batch: core-regulatory
+            suites: 'smart_stu2,smart_stu2_asymmetric,smart_stu2_2,service_base_url,smart_access_brands,bulk_data_v200,us_core_v610,us_core_v700,us_core_v800,onc_g10_certification,ipa_v100,ips_v110'
+          - batch: cms-0057-f
+            suites: 'davinci_plan_net_v110,davinci_usdf_v201,c4bb_v200,davinci_pdex_v200,davinci_pas_v221,davinci_crd_v221,davinci_dtr_v220'
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: flint
+          POSTGRES_USER: flint
+          POSTGRES_PASSWORD: flint
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      hl7-validator:
+        image: infernocommunity/inferno-resource-validator:latest
+        env:
+          SESSION_CACHE_DURATION: "-1"
+        ports:
+          - 3500:3500
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install SQLite development headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsqlite3-dev ca-certificates openssl
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+
+      - name: Cache HL7 Inferno Ruby gems
+        uses: actions/cache@v4
+        with:
+          path: deploy/inferno/headless/vendor/bundle
+          key: ${{ runner.os }}-inferno-gems-${{ hashFiles('deploy/inferno/headless/Gemfile') }}
+          restore-keys: |
+            ${{ runner.os }}-inferno-gems-
+
+      - name: Install HL7 Inferno Ruby gems
+        working-directory: deploy/inferno/headless
+        run: |
+          bundle config set --local path 'vendor/bundle'
+          bundle install --jobs 4 --retry 3
+
+      - name: Wait for official HL7 Java Resource Validator (port 3500)
+        run: |
+          for i in $(seq 1 90); do
+            if val_ver="$(curl -fsS http://127.0.0.1:3500/validator/version 2>/dev/null)"; then
+              echo "HL7 Java Validator ready (version=${val_ver})"
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3500/validator/version
+          echo ""
+
+      - name: Generate ephemeral TLS 1.2+ CA & server certificate for 127.0.0.1
+        run: |
+          mkdir -p /tmp/flint-tls
+          openssl genrsa -out /tmp/flint-tls/ca.key 2048
+          openssl req -x509 -new -nodes -key /tmp/flint-tls/ca.key -sha256 -days 2 \
+            -subj "/CN=Flint Strict CI Root CA" \
+            -out /tmp/flint-tls/ca.crt
+
+          cat > /tmp/flint-tls/ext.cnf <<'EOF'
+          basicConstraints=CA:FALSE
+          keyUsage=digitalSignature,keyEncipherment
+          extendedKeyUsage=serverAuth
+          subjectAltName=IP:127.0.0.1,DNS:localhost
+          EOF
+
+          openssl genrsa -out /tmp/flint-tls/server.key 2048
+          openssl req -new -key /tmp/flint-tls/server.key \
+            -subj "/CN=127.0.0.1" \
+            -out /tmp/flint-tls/server.csr
+          openssl x509 -req -in /tmp/flint-tls/server.csr \
+            -CA /tmp/flint-tls/ca.crt -CAkey /tmp/flint-tls/ca.key -CAcreateserial \
+            -out /tmp/flint-tls/server.crt -days 2 -sha256 -extfile /tmp/flint-tls/ext.cnf
+
+          sudo cp /tmp/flint-tls/ca.crt /usr/local/share/ca-certificates/flint-ci-ca.crt
+          sudo update-ca-certificates
+
+      - name: Build flintd and cohort seeder
+        run: |
+          mkdir -p bin
+          go build -o bin/flintd ./cmd/flintd
+          go build -o bin/seed ./cmd/seed
+
+      - name: Run Inferno against TLS 1.2+ flintd + Java HL7 Validator (${{ matrix.batch }})
+        env:
+          FLINT_POSTGRES_DSN: "postgres://flint:flint@localhost:5432/flint?sslmode=disable"
+          FLINT_ADDR: "127.0.0.1:18443"
+          FLINT_SMART_ENFORCE_DEV_AUTH: "true"
+          FLINT_SMART_REQUIRE_CLIENT_JWK: "true"
+          FLINT_CDS_HOOKS_JKU_ALLOWLIST: "http://127.0.0.1:14569/"
+          FLINT_BASE_URL: "https://127.0.0.1:18443"
+          FLINT_TENANT: "demo"
+          FHIR_RESOURCE_VALIDATOR_URL: "http://127.0.0.1:3500"
+          INFERNO_DISABLE_TLS_TEST: "false"
+          INFERNO_ONLY_SUITES: ${{ github.event.inputs.suites != '' && github.event.inputs.suites || matrix.suites }}
+          SSL_CERT_FILE: "/etc/ssl/certs/ca-certificates.crt"
+          CURL_CA_BUNDLE: "/etc/ssl/certs/ca-certificates.crt"
+          INFERNO_ARTIFACTS_DIR: "${{ github.workspace }}/artifacts/inferno-strict-${{ matrix.batch }}"
+        run: |
+          mkdir -p "${INFERNO_ARTIFACTS_DIR}"
+          ./bin/flintd \
+            --store=postgres \
+            --tls-cert-file=/tmp/flint-tls/server.crt \
+            --tls-key-file=/tmp/flint-tls/server.key > "${INFERNO_ARTIFACTS_DIR}/flintd.log" 2>&1 &
+          FLINTD_PID=$!
+          trap 'kill "${FLINTD_PID}" 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 40); do
+            if curl -fsS --cacert "${CURL_CA_BUNDLE}" "https://127.0.0.1:18443/readyz" >/dev/null 2>&1; then
+              break
+            fi
+            sleep 0.5
+          done
+          curl -fsS --cacert "${CURL_CA_BUNDLE}" "https://127.0.0.1:18443/readyz"
+
+          bash deploy/inferno/run-headless.sh
+
+      - name: Upload Strict Conformance Reports (${{ matrix.batch }})
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: inferno-strict-${{ matrix.batch }}
+          path: artifacts/inferno-strict-${{ matrix.batch }}/
+          retention-days: 14

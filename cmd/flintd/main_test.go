@@ -6,11 +6,19 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	crand "crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"database/sql"
 	"database/sql/driver"
+	"encoding/pem"
 	"errors"
 	"io"
 	"log/slog"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +27,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1010,4 +1019,138 @@ func TestOpenDorisStoreProductionConfigurationAndErrors(t *testing.T) {
 			require.ErrorContains(t, cErr, tc.errSub)
 		})
 	}
+}
+
+func writeTestSelfSignedCert(t *testing.T, dir string) (string, string, *x509.CertPool) {
+	t.Helper()
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), crand.Reader)
+	require.NoError(t, err)
+
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "localhost"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+		DNSNames:     []string{"localhost"},
+	}
+	der, err := x509.CreateCertificate(crand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
+	require.NoError(t, err)
+
+	certPath := filepath.Join(dir, "server.crt")
+	keyPath := filepath.Join(dir, "server.key")
+	require.NoError(t, os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600))
+
+	keyDER, err := x509.MarshalECPrivateKey(priv)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600))
+
+	cert, err := x509.ParseCertificate(der)
+	require.NoError(t, err)
+	pool := x509.NewCertPool()
+	pool.AddCert(cert)
+	return certPath, keyPath, pool
+}
+
+func TestResolveTLSConfigAndListener(t *testing.T) {
+	dir := t.TempDir()
+	certPath, keyPath, pool := writeTestSelfSignedCert(t, dir)
+
+	// Unpaired cert/key fails closed
+	_, _, err := resolveTLSConfig(cliOptions{tlsCertFile: certPath}, func(string) string { return "" })
+	require.ErrorContains(t, err, "must be set together")
+	_, _, err = resolveTLSConfig(cliOptions{}, func(k string) string {
+		if k == "FLINT_TLS_KEY_FILE" {
+			return keyPath
+		}
+		return ""
+	})
+	require.ErrorContains(t, err, "must be set together")
+
+	// Missing files fail fast
+	_, _, err = resolveTLSConfig(cliOptions{
+		tlsCertFile: filepath.Join(dir, "missing.crt"),
+		tlsKeyFile:  filepath.Join(dir, "missing.key"),
+	}, func(string) string { return "" })
+	require.ErrorContains(t, err, "load tls keypair")
+
+	// Valid env pair resolves cleanly
+	c, k, err := resolveTLSConfig(cliOptions{}, func(key string) string {
+		switch key {
+		case "FLINT_TLS_CERT_FILE":
+			return certPath
+		case "FLINT_TLS_KEY_FILE":
+			return keyPath
+		default:
+			return ""
+		}
+	})
+	require.NoError(t, err)
+	assert.Equal(t, certPath, c)
+	assert.Equal(t, keyPath, k)
+
+	// Live TLS 1.2+ server rejects TLS 1.1 and accepts TLS 1.2+
+	tlsSrv := newTLSServer("127.0.0.1:0", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+			kp, loadErr := tls.LoadX509KeyPair(certPath, keyPath)
+			return &kp, loadErr
+		},
+	})
+	require.NoError(t, err)
+	defer func() { _ = ln.Close() }()
+	go func() { _ = tlsSrv.Serve(ln) }()
+	defer func() { _ = tlsSrv.Close() }()
+
+	okClient := &http.Client{
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
+		},
+	}
+	resp, err := okClient.Get("https://" + ln.Addr().String() + "/readyz")
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+
+	oldClient := &http.Client{
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{RootCAs: pool, MaxVersion: tls.VersionTLS11},
+		},
+	}
+	_, err = oldClient.Get("https://" + ln.Addr().String() + "/readyz")
+	require.Error(t, err)
+
+	// run() with --store=sqlite and TLS flags invokes serveTLSFunc on default http.ListenAndServe
+	dbPath := filepath.Join(t.TempDir(), "tls-run.db")
+	origServeTLS := serveTLSFunc
+	defer func() { serveTLSFunc = origServeTLS }()
+	calledTLS := false
+	serveTLSFunc = func(addr, gotCert, gotKey string, handler http.Handler) error {
+		calledTLS = true
+		assert.Equal(t, "127.0.0.1:19443", addr)
+		assert.Equal(t, certPath, gotCert)
+		assert.Equal(t, keyPath, gotKey)
+		assert.NotNil(t, handler)
+		return nil
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	err = run([]string{
+		"--store=sqlite",
+		"--sqlite-dsn=" + dbPath,
+		"--tls-cert-file=" + certPath,
+		"--tls-key-file=" + keyPath,
+	}, func(key string) string {
+		if key == "FLINT_ADDR" {
+			return "127.0.0.1:19443"
+		}
+		return ""
+	}, io.Discard, logger, sql.Open, http.ListenAndServe)
+	require.NoError(t, err)
+	assert.True(t, calledTLS)
 }

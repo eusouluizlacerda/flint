@@ -20,6 +20,7 @@ bind_host = ENV.fetch('VALIDATOR_BRIDGE_HOST', '127.0.0.1')
 bind_port = Integer(ENV.fetch('VALIDATOR_BRIDGE_PORT', '14568'))
 flint_fhir_url = ENV.fetch('FLINT_FHIR_URL', 'http://127.0.0.1:18080/fhir/r4/demo').chomp('/')
 bearer_token = ENV.fetch('FLINT_VALIDATOR_TOKEN', '').strip
+bridge_mode = ENV.fetch('VALIDATOR_BRIDGE_MODE', 'full').strip.downcase
 
 SEVERITY_MAP = {
   'fatal' => 'FATAL',
@@ -89,10 +90,16 @@ server = WEBrick::HTTPServer.new(
 server.mount_proc '/health' do |_req, res|
   res.status = 200
   res['Content-Type'] = 'application/json'
-  res.body = JSON.generate({ status: 'ok', backend: flint_fhir_url })
+  res.body = JSON.generate({ status: 'ok', mode: bridge_mode, backend: flint_fhir_url })
 end
 
 server.mount_proc '/version' do |_req, res|
+  if bridge_mode == 'fhirpath-only'
+    res.status = 501
+    res['Content-Type'] = 'application/json'
+    res.body = JSON.generate({ error: 'validator disabled in fhirpath-only bridge mode' })
+    next
+  end
   res.status = 200
   res['Content-Type'] = 'application/json'
   res.body = JSON.generate({
@@ -102,12 +109,24 @@ server.mount_proc '/version' do |_req, res|
 end
 
 server.mount_proc '/validator/version' do |_req, res|
+  if bridge_mode == 'fhirpath-only'
+    res.status = 501
+    res['Content-Type'] = 'application/json'
+    res.body = JSON.generate({ error: 'validator disabled in fhirpath-only bridge mode' })
+    next
+  end
   res.status = 200
   res['Content-Type'] = 'text/plain'
   res.body = '6.5.0'
 end
 
 server.mount_proc '/igs' do |_req, res|
+  if bridge_mode == 'fhirpath-only'
+    res.status = 501
+    res['Content-Type'] = 'application/json'
+    res.body = JSON.generate({ error: 'validator disabled in fhirpath-only bridge mode' })
+    next
+  end
   res.status = 200
   res['Content-Type'] = 'application/json'
   res.body = JSON.generate({
@@ -154,6 +173,12 @@ server.mount_proc '/igs' do |_req, res|
 end
 
 server.mount_proc '/validate' do |req, res|
+  if bridge_mode == 'fhirpath-only'
+    res.status = 501
+    res['Content-Type'] = 'application/json'
+    res.body = JSON.generate({ error: '/validate disabled in fhirpath-only bridge mode; use external Java validator' })
+    next
+  end
   payload = req.body.to_s.empty? ? {} : JSON.parse(req.body)
   if payload.is_a?(Hash) && payload.key?('filesToValidate')
     ctx = payload['validationContext'] || payload['cliContext'] || {}
