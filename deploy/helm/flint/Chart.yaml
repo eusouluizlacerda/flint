@@ -2,8 +2,8 @@ apiVersion: v2
 name: flint
 description: Decoupled HL7 FHIR R4 API & Pluggable Clinical Storage Engine (PostgreSQL, SQLite WAL, Apache Doris, HybridStore)
 type: application
-version: 0.7.2
-appVersion: "0.7.2"
+version: 0.7.3
+appVersion: "0.7.3"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/flint-fhir/flint
 icon: https://flint-fhir.github.io/flint/favicon.svg

@@ -862,3 +862,165 @@ func TestTrustDocValidatorSubjectClaimAndCACertFile(t *testing.T) {
 		}
 	}
 }
+
+func TestTrustDocValidatorPerIssuerRoleToScopesIsolation(t *testing.T) {
+	priv, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("rsa key: %v", err)
+	}
+	jwksJSON, err := json.Marshal(JWKSet{Keys: []JWK{rsaPublicJWK("k-iso", &priv.PublicKey)}})
+	if err != nil {
+		t.Fatalf("marshal jwks: %v", err)
+	}
+
+	rawDoc, err := json.Marshal(map[string]any{
+		"roleToScopes": map[string]string{
+			"doc-role": "system/Observation.rs",
+		},
+		"issuers": []map[string]any{
+			{
+				"issuer":            "https://openbao.example",
+				"audiences":         []string{"azra-fhir"},
+				"jwks":              json.RawMessage(jwksJSON),
+				"signingAlgorithms": []string{"RS256"},
+				"claims": map[string]any{
+					"shape":        "list",
+					"subjectClaim": "workload",
+					"tenantsClaim": "tenants",
+					"rolesClaim":   "permissions",
+				},
+				"roleToScopes": map[string]string{
+					"fhir:write": "system/*.cruds",
+				},
+			},
+			{
+				"issuer":            "https://optout.example",
+				"audiences":         []string{"azra-fhir"},
+				"jwks":              json.RawMessage(jwksJSON),
+				"signingAlgorithms": []string{"RS256"},
+				"claims": map[string]any{
+					"shape":        "list",
+					"tenantsClaim": "tenants",
+					"rolesClaim":   "roles",
+				},
+				"roleToScopes": map[string]string{},
+			},
+			{
+				"issuer":            "https://human-omitted.example",
+				"audiences":         []string{"flint"},
+				"jwks":              json.RawMessage(jwksJSON),
+				"signingAlgorithms": []string{"RS256"},
+				"claims": map[string]any{
+					"shape":        "list",
+					"tenantsClaim": "tenants",
+					"rolesClaim":   "roles",
+				},
+			},
+			{
+				"issuer":            "https://human-null.example",
+				"audiences":         []string{"flint"},
+				"jwks":              json.RawMessage(jwksJSON),
+				"signingAlgorithms": []string{"RS256"},
+				"claims": map[string]any{
+					"shape":        "list",
+					"tenantsClaim": "tenants",
+					"rolesClaim":   "roles",
+				},
+				"roleToScopes": nil,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal doc: %v", err)
+	}
+
+	doc, err := ParseTrustDoc(rawDoc)
+	if err != nil {
+		t.Fatalf("ParseTrustDoc: %v", err)
+	}
+
+	val, err := NewTrustDocValidator(TrustDocConfig{
+		Document: doc,
+		RoleToScopes: map[string]string{
+			"admin":     "system/*.*",
+			"clinician": "user/Patient.rs",
+		},
+		MinRefreshInterval: -1,
+	})
+	if err != nil {
+		t.Fatalf("NewTrustDocValidator: %v", err)
+	}
+
+	now := time.Now()
+
+	// Issuer A (explicit non-empty map): fhir:write works, global admin and document doc-role do not leak
+	baoWrite := signRSAJWT(t, "RS256", "k-iso", priv, map[string]any{
+		"iss":         "https://openbao.example",
+		"sub":         "entity-1",
+		"workload":    "first-fhir-worker",
+		"tenants":     []string{"dev"},
+		"permissions": []string{"fhir:write"},
+		"aud":         "azra-fhir",
+		"exp":         now.Add(5 * time.Minute).Unix(),
+	})
+	scBaoWrite, err := val.ValidateToken(context.Background(), baoWrite)
+	if err != nil {
+		t.Fatalf("ValidateToken(baoWrite): %v", err)
+	}
+	if !Allows(scBaoWrite, "Patient", ActionCreate) {
+		t.Fatalf("expected fhir:write -> system/*.cruds to allow Patient.create")
+	}
+
+	baoLeak := signRSAJWT(t, "RS256", "k-iso", priv, map[string]any{
+		"iss":         "https://openbao.example",
+		"sub":         "entity-1",
+		"workload":    "first-fhir-worker",
+		"tenants":     []string{"dev"},
+		"permissions": []string{"admin", "doc-role"},
+		"aud":         "azra-fhir",
+		"exp":         now.Add(5 * time.Minute).Unix(),
+	})
+	scBaoLeak, err := val.ValidateToken(context.Background(), baoLeak)
+	if err != nil {
+		t.Fatalf("ValidateToken(baoLeak): %v", err)
+	}
+	if len(scBaoLeak.GetScopes()) != 0 || Allows(scBaoLeak, "Patient", ActionRead) {
+		t.Fatalf("expected isolated OpenBao issuer to receive 0 scopes for admin/doc-role, got %+v", scBaoLeak.GetScopes())
+	}
+
+	// Issuer B (explicit empty {} map): opts out of all global/document mappings
+	optOut := signRSAJWT(t, "RS256", "k-iso", priv, map[string]any{
+		"iss":     "https://optout.example",
+		"sub":     "svc-optout",
+		"tenants": []string{"dev"},
+		"roles":   []string{"admin", "doc-role"},
+		"aud":     "azra-fhir",
+		"exp":     now.Add(5 * time.Minute).Unix(),
+	})
+	scOptOut, err := val.ValidateToken(context.Background(), optOut)
+	if err != nil {
+		t.Fatalf("ValidateToken(optOut): %v", err)
+	}
+	if len(scOptOut.GetScopes()) != 0 || Allows(scOptOut, "Observation", ActionRead) {
+		t.Fatalf("expected explicit empty roleToScopes={} to yield 0 scopes, got %+v", scOptOut.GetScopes())
+	}
+
+	// Issuers C & D (omitted / null): inherit both global and document role mappings
+	for _, iss := range []string{"https://human-omitted.example", "https://human-null.example"} {
+		tok := signRSAJWT(t, "RS256", "k-iso", priv, map[string]any{
+			"iss":     iss,
+			"sub":     "user-1",
+			"tenants": []string{"dev"},
+			"roles":   []string{"admin", "doc-role"},
+			"aud":     "flint",
+			"exp":     now.Add(5 * time.Minute).Unix(),
+		})
+		sc, err := val.ValidateToken(context.Background(), tok)
+		if err != nil {
+			t.Fatalf("ValidateToken(%s): %v", iss, err)
+		}
+		if !Allows(sc, "Patient", ActionDelete) || !Allows(sc, "Observation", ActionRead) {
+			t.Fatalf("expected %s to inherit global admin + document doc-role, got scopes=%+v", iss, sc.GetScopes())
+		}
+	}
+}

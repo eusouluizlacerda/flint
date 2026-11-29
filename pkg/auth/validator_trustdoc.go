@@ -49,15 +49,16 @@ type TrustDocument struct {
 
 // TrustIssuer configures verification and claim extraction rules for one trusted OIDC/JWT issuer.
 type TrustIssuer struct {
-	Issuer            string            `json:"issuer"`
-	Audiences         []string          `json:"audiences"`
-	JWKSURL           string            `json:"jwksUrl"`
-	CACertFile        string            `json:"caCertFile,omitempty"`
-	JWKS              json.RawMessage   `json:"jwks"`
-	SigningAlgorithms []string          `json:"signingAlgorithms"`
-	Claims            TrustClaims       `json:"claims"`
-	RoleToScopes      map[string]string `json:"roleToScopes,omitempty"`
-	Principals        []TrustPrincipal  `json:"principals,omitempty"`
+	Issuer            string          `json:"issuer"`
+	Audiences         []string        `json:"audiences"`
+	JWKSURL           string          `json:"jwksUrl"`
+	CACertFile        string          `json:"caCertFile,omitempty"`
+	JWKS              json.RawMessage `json:"jwks"`
+	SigningAlgorithms []string        `json:"signingAlgorithms"`
+	Claims            TrustClaims     `json:"claims"`
+	// RoleToScopes, when non-nil (including {}), isolates this issuer to its explicit role-to-scope map instead of inheriting document/global mappings.
+	RoleToScopes map[string]string `json:"roleToScopes,omitempty"`
+	Principals   []TrustPrincipal  `json:"principals,omitempty"`
 }
 
 // TrustClaims defines how tenant memberships, roles, and delegated actor identity are read from JWT claims.
@@ -223,12 +224,18 @@ func NewTrustDocValidator(cfg TrustDocConfig) (*TrustDocValidator, error) {
 			return nil, fmt.Errorf("%w: issuer %q: %w", ErrTrustDocInvalid, iss.Issuer, err)
 		}
 
-		mergedRoleToScopes := mergeStringMaps(cfg.RoleToScopes, cfg.Document.RoleToScopes, iss.RoleToScopes)
+		// Explicit per-issuer roleToScopes (even {}) isolates the issuer from document/global mappings.
+		var issuerRoleToScopes map[string]string
+		if iss.RoleToScopes != nil {
+			issuerRoleToScopes = mergeStringMaps(iss.RoleToScopes)
+		} else {
+			issuerRoleToScopes = mergeStringMaps(cfg.RoleToScopes, cfg.Document.RoleToScopes)
+		}
 
 		rt := &trustIssuerRuntime{
 			cfg:             iss,
 			oidc:            oidcVal,
-			roleToScopes:    mergedRoleToScopes,
+			roleToScopes:    issuerRoleToScopes,
 			principalsBySub: make(map[string]TrustPrincipal),
 		}
 		for _, p := range iss.Principals {
