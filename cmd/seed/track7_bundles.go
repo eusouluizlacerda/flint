@@ -1128,6 +1128,11 @@ func PDexTransactionBundleJSON() ([]byte, error) {
 					"http://hl7.org/fhir/us/davinci-hrex/StructureDefinition/hrex-organization",
 				},
 			}
+		case rt == "CarePlan" && rid == "careplan-alice-htn":
+			res["text"] = map[string]any{
+				"status": "generated",
+				"div":    `<div xmlns="http://www.w3.org/1999/xhtml"><p>Hypertension Longitudinal Management Plan for Alice Wonderland</p></div>`,
+			}
 		}
 	}
 
