@@ -70,6 +70,7 @@ fi
 PLANNET_TENANT="${FLINT_PLANNET_TENANT:-plannet}"
 FORMULARY_TENANT="${FLINT_FORMULARY_TENANT:-formulary}"
 C4BB_TENANT="${FLINT_C4BB_TENANT:-c4bb}"
+C4BB_V110_TENANT="${FLINT_C4BB_V110_TENANT:-c4bb110}"
 PDEX_TENANT="${FLINT_PDEX_TENANT:-pdex}"
 PAS_TENANT="${FLINT_PAS_TENANT:-pas}"
 CPDS_TENANT="${FLINT_CPDS_TENANT:-cpds}"
@@ -81,6 +82,7 @@ if [[ -x "${REPO_ROOT}/bin/seed" ]]; then
   "${REPO_ROOT}/bin/seed" -url "${FLINT_BASE_URL}" -tenant "${PLANNET_TENANT}" -suite plannet -token "${ACCESS_TOKEN}" >/dev/null
   "${REPO_ROOT}/bin/seed" -url "${FLINT_BASE_URL}" -tenant "${FORMULARY_TENANT}" -suite formulary -token "${ACCESS_TOKEN}" >/dev/null
   "${REPO_ROOT}/bin/seed" -url "${FLINT_BASE_URL}" -tenant "${C4BB_TENANT}" -suite c4bb -token "${ACCESS_TOKEN}" >/dev/null
+  "${REPO_ROOT}/bin/seed" -url "${FLINT_BASE_URL}" -tenant "${C4BB_V110_TENANT}" -suite c4bb110 -token "${ACCESS_TOKEN}" >/dev/null
   "${REPO_ROOT}/bin/seed" -url "${FLINT_BASE_URL}" -tenant "${PDEX_TENANT}" -suite pdex -token "${ACCESS_TOKEN}" >/dev/null
   "${REPO_ROOT}/bin/seed" -url "${FLINT_BASE_URL}" -tenant "${PAS_TENANT}" -suite pas -token "${ACCESS_TOKEN}" >/dev/null
   "${REPO_ROOT}/bin/seed" -url "${FLINT_BASE_URL}" -tenant "${CPDS_TENANT}" -suite cpds -token "${ACCESS_TOKEN}" >/dev/null
@@ -91,6 +93,7 @@ else
   (cd "${REPO_ROOT}" && go run ./cmd/seed -url "${FLINT_BASE_URL}" -tenant "${PLANNET_TENANT}" -suite plannet -token "${ACCESS_TOKEN}" >/dev/null)
   (cd "${REPO_ROOT}" && go run ./cmd/seed -url "${FLINT_BASE_URL}" -tenant "${FORMULARY_TENANT}" -suite formulary -token "${ACCESS_TOKEN}" >/dev/null)
   (cd "${REPO_ROOT}" && go run ./cmd/seed -url "${FLINT_BASE_URL}" -tenant "${C4BB_TENANT}" -suite c4bb -token "${ACCESS_TOKEN}" >/dev/null)
+  (cd "${REPO_ROOT}" && go run ./cmd/seed -url "${FLINT_BASE_URL}" -tenant "${C4BB_V110_TENANT}" -suite c4bb110 -token "${ACCESS_TOKEN}" >/dev/null)
   (cd "${REPO_ROOT}" && go run ./cmd/seed -url "${FLINT_BASE_URL}" -tenant "${PDEX_TENANT}" -suite pdex -token "${ACCESS_TOKEN}" >/dev/null)
   (cd "${REPO_ROOT}" && go run ./cmd/seed -url "${FLINT_BASE_URL}" -tenant "${PAS_TENANT}" -suite pas -token "${ACCESS_TOKEN}" >/dev/null)
   (cd "${REPO_ROOT}" && go run ./cmd/seed -url "${FLINT_BASE_URL}" -tenant "${CPDS_TENANT}" -suite cpds -token "${ACCESS_TOKEN}" >/dev/null)

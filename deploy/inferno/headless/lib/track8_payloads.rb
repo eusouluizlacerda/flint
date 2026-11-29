@@ -188,7 +188,7 @@ module FlintTrack8Payloads
             {
               system: 'http://www.ama-assn.org/go/cpt',
               code: '99213',
-              display: 'Office or other outpatient visit'
+              display: 'Established patient office or other outpatient visit, 20-29 minutes'
             }
           ]
         }
@@ -229,7 +229,7 @@ module FlintTrack8Payloads
           {
             system: 'http://www.ama-assn.org/go/cpt',
             code: '70551',
-            display: 'MRI Brain without contrast'
+            display: 'MRI scan of brain without contrast'
           }
         ]
       },
@@ -290,7 +290,7 @@ module FlintTrack8Payloads
             {
               system: 'http://www.ama-assn.org/go/cpt',
               code: '99214',
-              display: 'Outpatient consultation'
+              display: 'Established patient office or other outpatient visit, 30-39 minutes'
             }
           ]
         }

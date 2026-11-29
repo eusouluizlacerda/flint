@@ -116,7 +116,23 @@ func (s *Server) assembleIPSSummaryBundle(r *http.Request, tenant, patientID str
 	var patientRes map[string]any
 	if len(sr.Matches) > 0 {
 		if m, err := s.protoToFHIRMapWithMeta("Patient", sr.Matches[0].ResourceProto, sr.Matches[0].ResVersion, sr.Matches[0].LastUpdated); err == nil {
-			patientRes = m
+			patientRes = deepCloneFHIRMap(m)
+			if rawExts, ok := patientRes["extension"].([]any); ok {
+				kept := make([]any, 0, len(rawExts))
+				for _, re := range rawExts {
+					if em, ok := re.(map[string]any); ok {
+						if u, _ := em["url"].(string); strings.HasPrefix(u, "http://hl7.org/fhir/us/core/StructureDefinition/") {
+							continue
+						}
+					}
+					kept = append(kept, re)
+				}
+				if len(kept) > 0 {
+					patientRes["extension"] = kept
+				} else {
+					delete(patientRes, "extension")
+				}
+			}
 		}
 	}
 	if patientRes == nil {

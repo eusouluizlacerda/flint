@@ -110,6 +110,8 @@ func Run(ctx context.Context, cfg Config) error {
 		bundleBytes, err = DrugFormularyTransactionBundleJSON()
 	case "c4bb", "carin", "carin-bb":
 		bundleBytes, err = C4BBTransactionBundleJSON()
+	case "c4bb110", "c4bb-v110":
+		bundleBytes, err = C4BB110TransactionBundleJSON()
 	case "pdex":
 		bundleBytes, err = PDexTransactionBundleJSON()
 	case "pas":
@@ -724,6 +726,7 @@ func cohortTransactionBundleJSON(usCoreV8 bool) ([]byte, error) {
 			"authoredOn": "2026-01-15T09:30:00Z",
 			"medicationCodeableConcept": map[string]any{
 				"coding": []map[string]any{
+					{"system": "http://hl7.org/fhir/sid/ndc", "code": "0591-0407-01", "display": "Lisinopril, 100 TABLET in 1 BOTTLE, PLASTIC (0591-0407-01) (package)"},
 					{"system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "314076", "display": "Lisinopril 10 MG Oral Tablet"},
 				},
 			},
@@ -1313,6 +1316,7 @@ func cohortTransactionBundleJSON(usCoreV8 bool) ([]byte, error) {
 			"status":       "completed",
 			"medicationCodeableConcept": map[string]any{
 				"coding": []map[string]any{
+					{"system": "http://hl7.org/fhir/sid/ndc", "code": "0591-0407-01", "display": "Lisinopril, 100 TABLET in 1 BOTTLE, PLASTIC (0591-0407-01) (package)"},
 					{"system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "314076", "display": "Lisinopril 10 MG Oral Tablet"},
 				},
 			},
@@ -2085,7 +2089,7 @@ func cohortTransactionBundleJSON(usCoreV8 bool) ([]byte, error) {
 			"effectiveDateTime": "2026-01-15T09:18:00Z",
 			"valueCodeableConcept": map[string]any{
 				"coding": []map[string]any{
-					{"system": "http://snomed.info/sct", "code": "454411000124108", "display": "Wants to become pregnant"},
+					{"system": "http://terminology.hl7.org/CodeSystem/v3-NullFlavor", "code": "UNK", "display": "unknown"},
 				},
 			},
 		}),

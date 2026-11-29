@@ -3641,7 +3641,7 @@ func (s *Server) handleInstanceHistory(w http.ResponseWriter, r *http.Request) {
 			}
 
 			entry := map[string]any{
-				"fullUrl": fmt.Sprintf("%s/%s", rt, rid),
+				"fullUrl": s.bundleEntryFullURL(r, tenant, rt, rid),
 				"request": map[string]any{
 					"method": method,
 					"url":    fmt.Sprintf("%s/%s", rt, rid),
@@ -5521,6 +5521,7 @@ func (s *Server) handlePatientEverything(w http.ResponseWriter, r *http.Request)
 	}
 
 	s.writeSearchSetBundleWithOpts(w, r, sr, store.SearchParams{
+		TenantID: tenant,
 		Count:    count,
 		Offset:   offset,
 		ResType:  "$everything",
@@ -6113,7 +6114,7 @@ func (s *Server) writeSearchSetBundleWithOpts(w http.ResponseWriter, r *http.Req
 			}
 
 			entries = append(entries, map[string]any{
-				"fullUrl":  fmt.Sprintf("%s/%s", res.ResType, res.ResID),
+				"fullUrl":  s.bundleEntryFullURL(r, params.TenantID, res.ResType, res.ResID),
 				"resource": resource,
 				"search": map[string]any{
 					"mode": "match",
@@ -6133,7 +6134,7 @@ func (s *Server) writeSearchSetBundleWithOpts(w http.ResponseWriter, r *http.Req
 			}
 
 			entries = append(entries, map[string]any{
-				"fullUrl":  fmt.Sprintf("%s/%s", inc.ResType, inc.ResID),
+				"fullUrl":  s.bundleEntryFullURL(r, params.TenantID, inc.ResType, inc.ResID),
 				"resource": resource,
 				"search": map[string]any{
 					"mode": "include",
@@ -6164,6 +6165,21 @@ func (s *Server) writeSearchSetBundleWithOpts(w http.ResponseWriter, r *http.Req
 	}
 
 	s.writeOperationResponse(w, r, http.StatusOK, "Bundle", bundle)
+}
+
+func (s *Server) bundleEntryFullURL(r *http.Request, tenant, resType, resID string) string {
+	if r != nil {
+		if base := strings.TrimRight(requestBaseURL(r), "/"); base != "" {
+			if rc, ok := tenantRouteFromContext(r.Context()); ok && rc.flatMode {
+				return fmt.Sprintf("%s/fhir/r4/%s/%s", base, resType, resID)
+			}
+			if tenant != "" {
+				return fmt.Sprintf("%s/fhir/r4/%s/%s/%s", base, tenant, resType, resID)
+			}
+			return fmt.Sprintf("%s/fhir/r4/%s/%s", base, resType, resID)
+		}
+	}
+	return fmt.Sprintf("urn:fhir:%s:%s", resType, resID)
 }
 
 func (s *Server) buildSearchBundleLinks(r *http.Request, sr *store.SearchResults, params store.SearchParams) []map[string]string {

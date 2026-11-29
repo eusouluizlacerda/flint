@@ -633,6 +633,27 @@ func (s *Server) buildPASResponseBundle(
 				},
 			},
 		}
+		claimResp["adjudication"] = []any{
+			map[string]any{
+				"extension": []any{
+					map[string]any{
+						"url": "http://hl7.org/fhir/us/davinci-pas/StructureDefinition/extension-reviewAction",
+						"extension": []any{
+							map[string]any{"url": "number", "valueString": preAuthRefVal},
+						},
+					},
+				},
+				"category": map[string]any{
+					"coding": []any{
+						map[string]any{
+							"system":  "http://terminology.hl7.org/CodeSystem/adjudication",
+							"code":    "submitted",
+							"display": "Submitted Amount",
+						},
+					},
+				},
+			},
+		}
 		claimResp["processNote"] = []any{
 			map[string]any{
 				"number": 1,

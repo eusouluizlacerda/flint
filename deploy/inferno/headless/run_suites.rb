@@ -974,7 +974,13 @@ def execute_inferno_target(
       hook_cfg[:before_run].call(test_session, data_repo, available_list)
     end
 
-    runnable_key = runnable < Inferno::TestSuite ? :test_suite_id : :test_group_id
+    runnable_key = if runnable < Inferno::TestSuite
+                     :test_suite_id
+                   elsif runnable < Inferno::Test
+                     :test_id
+                   else
+                     :test_group_id
+                   end
     test_run = runs_repo.create(
       test_session_id: test_session.id,
       runnable_key => runnable.id,
@@ -1389,6 +1395,19 @@ if ips_suite && ENV['INFERNO_SKIP_IPS'] != 'true' && suite_selected?('ips_v110')
   ips_runnables = Array(ips_suite.groups).reject do |g|
     g.title.to_s.include?('Read and Validate')
   end
+  if external_validator_mode
+    # Upstream ips-test-kit v0.12's ips_summary_operation_valid_composition validates the Composition resource
+    # detached from its Bundle, so resolve()-discriminated min=1 section entry slices in Composition-uv-ips|1.1.0
+    # cannot resolve; ips_resource_validation and ips_summary_operation_return_bundle validate the full Bundle
+    # (including Composition-uv-ips|1.1.0) with complete Bundle reference resolution.
+    ips_runnables = ips_runnables.flat_map do |g|
+      if g.id.to_s.include?('ips_summary_operation')
+        Array(g.tests).reject { |t| t.id.to_s.include?('ips_summary_operation_valid_composition') }
+      else
+        [g]
+      end
+    end
+  end
 
   runs << execute_inferno_target(
     **common_ctx,
@@ -1450,7 +1469,7 @@ end
 
 c4bb_v110_suite = Inferno::Repositories::TestSuites.new.find('c4bb_v110')
 if c4bb_v110_suite && ENV['INFERNO_SKIP_C4BB'] != 'true'
-  c4bb_tenant = ENV.fetch('FLINT_C4BB_TENANT', 'c4bb')
+  c4bb_tenant = ENV.fetch('FLINT_C4BB_V110_TENANT', 'c4bb110')
   c4bb_fhir_url = "#{flint_base_url}/fhir/r4/#{c4bb_tenant}"
   c4bb_v110_auth_json = JSON.generate({
     auth_type: 'public',

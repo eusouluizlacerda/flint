@@ -316,8 +316,8 @@ func TestServer_Integration(t *testing.T) {
 		if entry1["search"].(map[string]any)["mode"] != "include" {
 			t.Errorf("expected entry 1 mode include, got %v", entry1["search"])
 		}
-		if entry1["fullUrl"] != "Patient/api-pat-1" {
-			t.Errorf("expected include fullUrl Patient/api-pat-1, got %v", entry1["fullUrl"])
+		if entry1["fullUrl"] != ts.URL+"/fhir/r4/test-api/Patient/api-pat-1" {
+			t.Errorf("expected include fullUrl %s/fhir/r4/test-api/Patient/api-pat-1, got %v", ts.URL, entry1["fullUrl"])
 		}
 	})
 
@@ -345,8 +345,8 @@ func TestServer_Integration(t *testing.T) {
 		if entry1["search"].(map[string]any)["mode"] != "include" {
 			t.Errorf("expected entry 1 mode include, got %v", entry1["search"])
 		}
-		if entry1["fullUrl"] != "Observation/api-obs-1" {
-			t.Errorf("expected revinclude fullUrl Observation/api-obs-1, got %v", entry1["fullUrl"])
+		if entry1["fullUrl"] != ts.URL+"/fhir/r4/test-api/Observation/api-obs-1" {
+			t.Errorf("expected revinclude fullUrl %s/fhir/r4/test-api/Observation/api-obs-1, got %v", ts.URL, entry1["fullUrl"])
 		}
 	})
 
