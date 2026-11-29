@@ -1054,7 +1054,10 @@ func PDexTransactionBundleJSON() ([]byte, error) {
 			"resourceType": "ExplanationOfBenefit",
 			"id":           "eob-pdex-pa-001",
 			"meta": map[string]any{
-				"profile": []string{"http://hl7.org/fhir/us/davinci-pdex/StructureDefinition/pdex-priorauthorization"},
+				"profile": []string{
+					"http://hl7.org/fhir/us/davinci-pdex/StructureDefinition/pdex-priorauthorization|2.0.0",
+					"http://hl7.org/fhir/us/davinci-pdex/StructureDefinition/pdex-priorauthorization",
+				},
 			},
 			"extension": []map[string]any{
 				{
@@ -1102,53 +1105,6 @@ func PDexTransactionBundleJSON() ([]byte, error) {
 			},
 			"item": []map[string]any{
 				{
-					"extension": []map[string]any{
-						{
-							"url": "http://hl7.org/fhir/us/davinci-pas/StructureDefinition/extension-itemTraceNumber",
-							"valueIdentifier": map[string]any{
-								"system": "http://flint.health/pdex/trace",
-								"value":  "TRACE-PDEX-001",
-							},
-						},
-						{
-							"url":       "http://hl7.org/fhir/us/davinci-pas/StructureDefinition/extension-itemPreAuthIssueDate",
-							"valueDate": "2026-02-01",
-						},
-						{
-							"url":         "http://hl7.org/fhir/us/davinci-pas/StructureDefinition/extension-itemPreAuthPeriod",
-							"valuePeriod": map[string]any{"start": "2026-02-01", "end": "2026-05-01"},
-						},
-						{
-							"url":         "http://hl7.org/fhir/us/davinci-pas/StructureDefinition/extension-authorizationNumber",
-							"valueString": "AUTH-PDEX-PREV-000",
-						},
-						{
-							"url":         "http://hl7.org/fhir/us/davinci-pas/StructureDefinition/extension-administrationReferenceNumber",
-							"valueString": "ADMIN-PDEX-001",
-						},
-						{
-							"url": "http://hl7.org/fhir/us/davinci-pas/StructureDefinition/extension-itemAuthorizedDetail",
-							"extension": []map[string]any{
-								{
-									"url": "productOrServiceCode",
-									"valueCodeableConcept": map[string]any{
-										"coding": []map[string]any{
-											{"system": "http://www.ama-assn.org/go/cpt", "code": "93306"},
-										},
-									},
-								},
-							},
-						},
-						{
-							"url": "http://hl7.org/fhir/us/davinci-pas/StructureDefinition/extension-itemAuthorizedProvider",
-							"extension": []map[string]any{
-								{
-									"url":            "provider",
-									"valueReference": map[string]any{"reference": "Practitioner/prac-cardiology-1"},
-								},
-							},
-						},
-					},
 					"sequence": 1,
 					"category": map[string]any{
 						"coding": []map[string]any{
@@ -1157,7 +1113,7 @@ func PDexTransactionBundleJSON() ([]byte, error) {
 					},
 					"productOrService": map[string]any{
 						"coding": []map[string]any{
-							{"system": "http://www.ama-assn.org/go/cpt", "code": "93306", "display": "Echocardiography"},
+							{"system": "http://www.ama-assn.org/go/cpt", "code": "93306", "display": "TTE W/DOPPLER COMPLETE"},
 						},
 					},
 					"servicedDate": "2026-02-10",
@@ -1202,35 +1158,17 @@ func PDexTransactionBundleJSON() ([]byte, error) {
 					},
 				},
 			},
-			"adjudication": []map[string]any{
-				{
-					"extension": []map[string]any{pdexReviewAction},
-					"category": map[string]any{
-						"coding": []map[string]any{
-							{"system": "http://terminology.hl7.org/CodeSystem/adjudication", "code": "submitted"},
-						},
-					},
-					"amount": map[string]any{"value": 850.00, "currency": "USD"},
-				},
-				{
-					"category": map[string]any{
-						"coding": []map[string]any{
-							{"system": "http://hl7.org/fhir/us/davinci-pdex/CodeSystem/PDexPayerAdjudicationStatus", "code": "innetwork"},
-						},
-					},
-					"reason": map[string]any{
-						"coding": []map[string]any{
-							{"system": "http://hl7.org/fhir/us/davinci-pdex/CodeSystem/PDexPayerAdjudicationStatus", "code": "innetwork"},
-						},
-					},
-				},
-			},
 			"total": []map[string]any{
 				{
 					"extension": []map[string]any{
 						{
-							"url":          "http://hl7.org/fhir/us/davinci-pdex/StructureDefinition/PriorAuthorizationUtilization",
-							"valueBoolean": true,
+							"url": "http://hl7.org/fhir/us/davinci-pdex/StructureDefinition/PriorAuthorizationUtilization",
+							"valueQuantity": map[string]any{
+								"value":  1.0,
+								"unit":   "unit",
+								"system": "http://unitsofmeasure.org",
+								"code":   "1",
+							},
 						},
 					},
 					"category": map[string]any{

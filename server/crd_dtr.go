@@ -755,11 +755,9 @@ func buildDTRBaseRootExtensions(fhirBase, libCanon string, includePopAndVar bool
 		},
 		map[string]any{
 			"url": "http://hl7.org/fhir/us/davinci-dtr/StructureDefinition/estimated-completion-time",
-			"valueDuration": map[string]any{
-				"value":  5,
-				"unit":   "minutes",
-				"system": "http://unitsofmeasure.org",
-				"code":   "min",
+			"extension": []any{
+				map[string]any{"url": "totalTime", "valueCode": "under-5min"},
+				map[string]any{"url": "clinicalTime", "valueCode": "under-3min"},
 			},
 		},
 		map[string]any{
@@ -839,13 +837,23 @@ func buildDTRStandardQuestionnaireItems(fhirBase, ver string) []any {
 				map[string]any{
 					"url": "http://hl7.org/fhir/StructureDefinition/questionnaire-itemControl",
 					"valueCodeableConcept": map[string]any{
-						"coding": []any{map[string]any{"system": "http://hl7.org/fhir/questionnaire-item-control", "code": "page"}},
+						"coding": []any{map[string]any{"system": "http://hl7.org/fhir/questionnaire-item-control", "code": "gtable"}},
 					},
 				},
-				map[string]any{"url": "http://hl7.org/fhir/StructureDefinition/questionnaire-supportHyperlink", "valueUri": fhirBase + "/$docs"},
+				map[string]any{
+					"url": "http://hl7.org/fhir/StructureDefinition/questionnaire-supportHyperlink",
+					"extension": []any{
+						map[string]any{"url": "label", "valueString": "Flint DTR Documentation"},
+						map[string]any{"url": "link", "valueUri": fhirBase + "/$docs"},
+					},
+				},
 				map[string]any{
 					"url": "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-contextExpression",
 					"extension": []any{
+						map[string]any{
+							"url":         "label",
+							"valueString": "Candidate Orders",
+						},
 						map[string]any{
 							"url":             "expression",
 							"valueExpression": buildCQLTextExpressionWithELM("\"DTRLogic\".\"CandidateOrders\""),
@@ -944,9 +952,11 @@ func buildDTRStandardQuestionnaireItems(fhirBase, ver string) []any {
 							"valueCoding": map[string]any{
 								"system":  "http://snomed.info/sct",
 								"code":    "336623009",
-								"display": "Nasal cannula",
-								"extension": []any{
-									map[string]any{"url": "http://hl7.org/fhir/StructureDefinition/rendering-xhtml", "valueString": "<span>Nasal cannula</span>"},
+								"display": "Oxygen nasal cannula",
+								"_display": map[string]any{
+									"extension": []any{
+										map[string]any{"url": "http://hl7.org/fhir/StructureDefinition/rendering-xhtml", "valueString": "<span>Oxygen nasal cannula</span>"},
+									},
 								},
 							},
 						},
@@ -964,9 +974,6 @@ func buildDTRStandardQuestionnaireItems(fhirBase, ver string) []any {
 						map[string]any{"url": "http://hl7.org/fhir/StructureDefinition/questionnaire-referenceResource", "valueCode": "Practitioner"},
 						map[string]any{"url": "http://hl7.org/fhir/StructureDefinition/questionnaire-referenceProfile", "valueCanonical": "http://hl7.org/fhir/us/core/StructureDefinition/us-core-practitioner|6.1.0"},
 						map[string]any{"url": "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-lookupQuestionnaire", "valueCanonical": lookupQCanon},
-					},
-					"answerOption": []any{
-						map[string]any{"valueReference": map[string]any{"reference": "Practitioner/prac-alice-001", "display": "Dr. Gregory House"}},
 					},
 					"initial": []any{
 						map[string]any{"valueReference": map[string]any{"reference": "Practitioner/prac-alice-001", "display": "Dr. Gregory House"}},
@@ -1019,6 +1026,10 @@ func buildDTRAdaptiveStepItem(linkID, prefix, text string, withEnableWhen bool) 
 			map[string]any{
 				"url": "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-contextExpression",
 				"extension": []any{
+					map[string]any{
+						"url":         "label",
+						"valueString": "Candidate Orders",
+					},
 					map[string]any{
 						"url":             "expression",
 						"valueExpression": buildCQLTextExpressionWithELM("\"DTRLogic\".\"CandidateOrders\""),
@@ -1188,7 +1199,7 @@ func (s *Server) handleDTRQuestionnairePackageOp(w http.ResponseWriter, r *http.
 				"url": "http://hl7.org/fhir/us/davinci-dtr/StructureDefinition/intendedUse",
 				"valueCodeableConcept": map[string]any{
 					"coding": []any{
-						map[string]any{"system": crdTempCodeSystem, "code": "pa", "display": "Prior Authorization"},
+						map[string]any{"system": crdTempCodeSystem, "code": "withpa", "display": "Include in prior authorization"},
 					},
 				},
 			},
@@ -1220,19 +1231,10 @@ func (s *Server) handleDTRQuestionnairePackageOp(w http.ResponseWriter, r *http.
 			"effectivePeriod": map[string]any{"start": "2024-01-01", "end": "2030-12-31"},
 			"item":            buildDTRStandardQuestionnaireItems(fhirBase, ver),
 		}
-		safeXHTML := `<div xmlns="http://www.w3.org/1999/xhtml"><p>Home Oxygen Therapy Clinical Coverage Guidelines</p></div>`
 		stdQR := map[string]any{
-			"resourceType": "QuestionnaireResponse",
-			"id":           "dtr-qr-std-" + uuid.NewString()[:8],
-			"meta":         map[string]any{"profile": []any{"http://hl7.org/fhir/us/davinci-dtr/StructureDefinition/dtr-questionnaireresponse"}},
-			"contained": []any{
-				map[string]any{
-					"resourceType": "Binary",
-					"id":           "dtr-qr-binary-1",
-					"contentType":  "application/xhtml+xml",
-					"data":         base64.StdEncoding.EncodeToString([]byte(safeXHTML)),
-				},
-			},
+			"resourceType":  "QuestionnaireResponse",
+			"id":            "dtr-qr-std-" + uuid.NewString()[:8],
+			"meta":          map[string]any{"profile": []any{"http://hl7.org/fhir/us/davinci-dtr/StructureDefinition/dtr-questionnaireresponse"}},
 			"extension":     makeQRExts(),
 			"questionnaire": stdURL + "|" + ver,
 			"status":        "in-progress",
@@ -1244,11 +1246,19 @@ func (s *Server) handleDTRQuestionnairePackageOp(w http.ResponseWriter, r *http.
 					"text":   "Home Oxygen Therapy Clinical Documentation",
 					"item": []any{
 						map[string]any{
-							"linkId": "q-clinical-guide",
-							"text":   "Embedded Home Oxygen Clinical Coverage Guide",
+							"linkId": "q-patient-name",
+							"text":   "Patient Full Name",
 							"answer": []any{
 								map[string]any{
-									"valueReference": map[string]any{"reference": "#dtr-qr-binary-1"},
+									"extension": []any{
+										map[string]any{
+											"url": "http://hl7.org/fhir/us/davinci-dtr/StructureDefinition/information-origin",
+											"extension": []any{
+												map[string]any{"url": "source", "valueCode": "auto-server"},
+											},
+										},
+									},
+									"valueString": "Alice Marie Wonderland",
 								},
 							},
 						},
@@ -1552,7 +1562,48 @@ func (s *Server) handleDTRNextQuestion(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 
+	ensureDTRInformationOrigin(qrMap["item"])
+
 	s.writeOperationResponse(w, r, http.StatusOK, "QuestionnaireResponse", qrMap)
+}
+
+func ensureDTRInformationOrigin(items any) {
+	itemList, ok := items.([]any)
+	if !ok {
+		return
+	}
+	for _, rawItem := range itemList {
+		im, ok := rawItem.(map[string]any)
+		if !ok {
+			continue
+		}
+		if answers, ok := im["answer"].([]any); ok {
+			for _, rawAns := range answers {
+				am, ok := rawAns.(map[string]any)
+				if !ok {
+					continue
+				}
+				extList, _ := am["extension"].([]any)
+				hasOrigin := false
+				for _, rawExt := range extList {
+					if em, ok := rawExt.(map[string]any); ok && em["url"] == "http://hl7.org/fhir/us/davinci-dtr/StructureDefinition/information-origin" {
+						hasOrigin = true
+						break
+					}
+				}
+				if !hasOrigin {
+					am["extension"] = append(extList, map[string]any{
+						"url": "http://hl7.org/fhir/us/davinci-dtr/StructureDefinition/information-origin",
+						"extension": []any{
+							map[string]any{"url": "source", "valueCode": "auto-client"},
+						},
+					})
+				}
+				ensureDTRInformationOrigin(am["item"])
+			}
+		}
+		ensureDTRInformationOrigin(im["item"])
+	}
 }
 
 // handleDTRLogQuestionnaireErrors implements POST /fhir/r4/{tenant}/Questionnaire/$log-questionnaire-errors.

@@ -47,7 +47,7 @@ func parseSeedConfig(args []string, getenv func(string) string) (Config, error) 
 	fs.SetOutput(io.Discard)
 	urlFlag := fs.String("url", defaultURL, "Flint server base URL")
 	tenantFlag := fs.String("tenant", defaultTenant, "Target FHIR tenant ID")
-	suiteFlag := fs.String("suite", defaultSuite, "Seed suite: uscore (default), plannet, formulary, c4bb, pdex, pas, cpds, usqc, ccrr, or aucore")
+	suiteFlag := fs.String("suite", defaultSuite, "Seed suite: uscore (default), uscore8, plannet, formulary, c4bb, pdex, pas, cpds, usqc, ccrr, or aucore")
 	tokenFlag := fs.String("token", defaultToken, "Optional SMART on FHIR Bearer token")
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
@@ -102,6 +102,8 @@ func Run(ctx context.Context, cfg Config) error {
 	switch suite {
 	case "", "uscore", "default":
 		bundleBytes, err = CohortTransactionBundleJSON()
+	case "uscore8", "uscore-v8":
+		bundleBytes, err = cohortTransactionBundleJSON(true)
 	case "plannet", "plan-net":
 		bundleBytes, err = PlanNetTransactionBundleJSON()
 	case "formulary", "usdf":
@@ -191,6 +193,24 @@ func Run(ctx context.Context, cfg Config) error {
 // vital-signs, laboratory, smoking-status, SDOH, screening, preference, pregnancy, occupation,
 // health-concern, implantable-device, clinical-note, and medicationReference sub-profiles.
 func CohortTransactionBundleJSON() ([]byte, error) {
+	return cohortTransactionBundleJSON(false)
+}
+
+func cohortTransactionBundleJSON(usCoreV8 bool) ([]byte, error) {
+	sexExtension := map[string]any{
+		"url":       "http://hl7.org/fhir/us/core/StructureDefinition/us-core-sex",
+		"valueCode": "248152002",
+	}
+	if usCoreV8 {
+		sexExtension = map[string]any{
+			"url": "http://hl7.org/fhir/us/core/StructureDefinition/us-core-sex",
+			"valueCoding": map[string]any{
+				"system":  "http://snomed.info/sct",
+				"code":    "248152002",
+				"display": "Female (finding)",
+			},
+		}
+	}
 	entries := []map[string]any{
 		// 1. Organizations (2) & Location (1)
 		putEntry("Organization/org-flint-health", map[string]any{
@@ -260,7 +280,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			"active":       true,
 			"gender":       "female",
 			"identifier": []map[string]any{
-				{"system": "http://hl7.org/fhir/sid/us-npi", "value": "1234567890"},
+				{"system": "http://hl7.org/fhir/sid/us-npi", "value": "1234567893"},
 			},
 			"name": []map[string]any{
 				{"use": "official", "family": "Vance", "given": []string{"Eleanor"}, "prefix": []string{"Dr."}},
@@ -285,7 +305,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			"active":       true,
 			"gender":       "male",
 			"identifier": []map[string]any{
-				{"system": "http://hl7.org/fhir/sid/us-npi", "value": "0987654321"},
+				{"system": "http://hl7.org/fhir/sid/us-npi", "value": "1245319599"},
 			},
 			"name": []map[string]any{
 				{"use": "official", "family": "Chen", "given": []string{"Marcus"}, "prefix": []string{"Dr."}},
@@ -351,10 +371,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 					"url":       "http://hl7.org/fhir/us/core/StructureDefinition/us-core-birthsex",
 					"valueCode": "F",
 				},
-				{
-					"url":       "http://hl7.org/fhir/us/core/StructureDefinition/us-core-sex",
-					"valueCode": "248152002",
-				},
+				sexExtension,
 				{
 					"url": "http://hl7.org/fhir/us/core/StructureDefinition/us-core-genderIdentity",
 					"valueCodeableConcept": map[string]any{
@@ -377,7 +394,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 									{
 										"system":  "http://terminology.hl7.org/CodeSystem/v3-TribalEntityUS",
 										"code":    "91",
-										"display": "Eastern Band of Cherokee Indians",
+										"display": "Fort Mojave Indian Tribe of Arizona, California & Nevada",
 									},
 								},
 							},
@@ -390,7 +407,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 				},
 			},
 			"identifier": []map[string]any{
-				{"system": "http://hospital.example.org/mrn", "value": "MRN-1001"},
+				{"system": "https://flint-fhir.io/identifiers/mrn", "value": "MRN-1001"},
 			},
 			"name": []map[string]any{
 				{"use": "official", "family": "Wonderland", "given": []string{"Alice", "Marie"}},
@@ -493,7 +510,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			},
 			"code": map[string]any{
 				"coding": []map[string]any{
-					{"system": "http://snomed.info/sct", "code": "38341003", "display": "Essential hypertension"},
+					{"system": "http://snomed.info/sct", "code": "38341003", "display": "Hypertensive disorder"},
 				},
 			},
 			"subject": map[string]any{
@@ -551,7 +568,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			},
 			"code": map[string]any{
 				"coding": []map[string]any{
-					{"system": "http://loinc.org", "code": "85354-9", "display": "Blood pressure panel"},
+					{"system": "http://loinc.org", "code": "85354-9", "display": "Blood pressure panel with all children optional"},
 				},
 			},
 			"subject": map[string]any{
@@ -632,7 +649,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 				{
 					"code": map[string]any{
 						"coding": []map[string]any{
-							{"system": "http://loinc.org", "code": "96608-5", "display": "Systolic blood pressure--mean"},
+							{"system": "http://loinc.org", "code": "96608-5", "display": "Systolic blood pressure mean"},
 						},
 					},
 					"valueQuantity": map[string]any{
@@ -645,7 +662,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 				{
 					"code": map[string]any{
 						"coding": []map[string]any{
-							{"system": "http://loinc.org", "code": "96609-3", "display": "Diastolic blood pressure--mean"},
+							{"system": "http://loinc.org", "code": "96609-3", "display": "Diastolic blood pressure mean"},
 						},
 					},
 					"valueQuantity": map[string]any{
@@ -800,10 +817,10 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			"id":           "spec-alice-blood",
 			"status":       "available",
 			"identifier": []map[string]any{
-				{"system": "http://lab.example.org/specimens", "value": "SPEC-ALICE-001"},
+				{"system": "https://flint-fhir.io/identifiers/specimens", "value": "SPEC-ALICE-001"},
 			},
 			"accessionIdentifier": map[string]any{
-				"system": "http://lab.example.org/accessions",
+				"system": "https://flint-fhir.io/identifiers/accessions",
 				"value":  "ACC-2026-0001",
 			},
 			"type": map[string]any{
@@ -835,7 +852,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			},
 			"code": map[string]any{
 				"coding": []map[string]any{
-					{"system": "http://loinc.org", "code": "24323-8", "display": "Comprehensive metabolic 2000 panel"},
+					{"system": "http://loinc.org", "code": "24323-8", "display": "Comprehensive metabolic 2000 panel - Serum or Plasma"},
 				},
 			},
 			"subject": map[string]any{
@@ -868,7 +885,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			"gender":       "male",
 			"birthDate":    "1962-11-03",
 			"identifier": []map[string]any{
-				{"system": "http://hospital.example.org/mrn", "value": "MRN-1002"},
+				{"system": "https://flint-fhir.io/identifiers/mrn", "value": "MRN-1002"},
 			},
 			"name": []map[string]any{
 				{"use": "official", "family": "Frost", "given": []string{"Robert", "James"}},
@@ -1023,7 +1040,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			"authoredOn": "2026-02-10T11:00:00Z",
 			"medicationCodeableConcept": map[string]any{
 				"coding": []map[string]any{
-					{"system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "861004", "display": "Metformin hydrochloride 500 MG Oral Tablet"},
+					{"system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "861004", "display": "metformin hydrochloride 1000 MG Oral Tablet"},
 				},
 			},
 		}),
@@ -1084,7 +1101,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			"gender":       "female",
 			"birthDate":    "1994-08-22",
 			"identifier": []map[string]any{
-				{"system": "http://hospital.example.org/mrn", "value": "MRN-1003"},
+				{"system": "https://flint-fhir.io/identifiers/mrn", "value": "MRN-1003"},
 			},
 			"name": []map[string]any{
 				{"use": "official", "family": "Rostova", "given": []string{"Elena", "Sofia"}},
@@ -1171,7 +1188,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			"status":       "completed",
 			"vaccineCode": map[string]any{
 				"coding": []map[string]any{
-					{"system": "http://hl7.org/fhir/sid/cvx", "code": "207", "display": "COVID-19, mRNA, LNP-S, PF, 100 mcg/0.5mL dose"},
+					{"system": "http://hl7.org/fhir/sid/cvx", "code": "207", "display": "COVID-19, mRNA, LNP-S, PF, 100 mcg/0.5mL dose or 50 mcg/0.25mL dose"},
 				},
 			},
 			"patient": map[string]any{
@@ -1240,7 +1257,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			"status":       "active",
 			"code": map[string]any{
 				"coding": []map[string]any{
-					{"system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "617312", "display": "Atorvastatin 20 MG Oral Tablet"},
+					{"system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "617312", "display": "atorvastatin 10 MG Oral Tablet"},
 				},
 			},
 		}),
@@ -1353,7 +1370,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			"id":           "cov-alice-medicare",
 			"status":       "active",
 			"identifier": []map[string]any{
-				{"system": "http://flint-health.example.org/memberid", "value": "MEM-ALICE-001"},
+				{"system": "https://flint-fhir.io/identifiers/memberid", "value": "MEM-ALICE-001"},
 			},
 			"type": map[string]any{
 				"coding": []map[string]any{
@@ -1478,7 +1495,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			"resourceType": "DocumentReference",
 			"id":           "docref-alice-note",
 			"identifier": []map[string]any{
-				{"system": "http://hospital.example.org/documents", "value": "DOC-ALICE-NOTE-001"},
+				{"system": "https://flint-fhir.io/identifiers/documents", "value": "DOC-ALICE-NOTE-001"},
 			},
 			"status": "current",
 			"type": map[string]any{
@@ -1527,11 +1544,11 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			"id":           "qr-alice-phq9",
 			"meta": map[string]any{
 				"tag": []map[string]any{
-					{"system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-tags", "code": "sdoh", "display": "SDOH"},
+					{"system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-category", "code": "sdoh", "display": "SDOH"},
 				},
 			},
 			"identifier": map[string]any{
-				"system": "http://hospital.example.org/qr",
+				"system": "https://flint-fhir.io/identifiers/qr",
 				"value":  "QR-PHQ9-001",
 			},
 			"questionnaire": "http://hl7.org/fhir/us/core/Questionnaire/phq-9-quick-depression-assessment-panel",
@@ -1556,21 +1573,21 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 								"code":    "LA6568-5",
 								"display": "Not at all",
 							},
-						},
-					},
-					"item": []map[string]any{
-						{
-							"linkId": "44250-9-note",
-							"text":   "Patient narrative context",
-							"answer": []map[string]any{
+							"item": []map[string]any{
 								{
-									"valueString": "Patient reports no recent loss of interest",
-									"item": []map[string]any{
+									"linkId": "44250-9-note",
+									"text":   "Patient narrative context",
+									"answer": []map[string]any{
 										{
-											"linkId": "44250-9-score",
-											"text":   "Numeric sub-score",
-											"answer": []map[string]any{
-												{"valueDecimal": 0.0},
+											"valueString": "Patient reports no recent loss of interest",
+											"item": []map[string]any{
+												{
+													"linkId": "44250-9-score",
+													"text":   "Numeric sub-score",
+													"answer": []map[string]any{
+														{"valueDecimal": 0.0},
+													},
+												},
 											},
 										},
 									},
@@ -1615,7 +1632,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 				},
 			},
 			"identifier": []map[string]any{
-				{"system": "http://hospital.example.org/documents", "value": "DOC-ALICE-ADI-001"},
+				{"system": "https://flint-fhir.io/identifiers/documents", "value": "DOC-ALICE-ADI-001"},
 			},
 			"status":    "current",
 			"docStatus": "final",
@@ -1680,7 +1697,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			},
 			"code": map[string]any{
 				"coding": []map[string]any{
-					{"system": "http://loinc.org", "code": "45473-6", "display": "Advance directive - living will"},
+					{"system": "http://loinc.org", "code": "45473-6", "display": "Advance healthcare directive completed"},
 				},
 				"text": "Advance directive - living will",
 			},
@@ -1724,7 +1741,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			},
 			"code": map[string]any{
 				"coding": []map[string]any{
-					{"system": "http://snomed.info/sct", "code": "38341003", "display": "Essential hypertension"},
+					{"system": "http://snomed.info/sct", "code": "38341003", "display": "Hypertensive disorder"},
 				},
 			},
 			"subject":       map[string]any{"reference": "Patient/pat-alice-001"},
@@ -1796,11 +1813,6 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 				},
 				{
 					"coding": []map[string]any{
-						{"system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-tags", "code": "sdoh", "display": "SDOH"},
-					},
-				},
-				{
-					"coding": []map[string]any{
 						{"system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-category", "code": "sdoh", "display": "SDOH"},
 					},
 				},
@@ -1828,7 +1840,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			},
 			"code": map[string]any{
 				"coding": []map[string]any{
-					{"system": "http://loinc.org", "code": "30746-2", "display": "XR Chest 2 Views"},
+					{"system": "http://loinc.org", "code": "30746-2", "display": "Portable XR Chest Views"},
 				},
 			},
 			"subject":           map[string]any{"reference": "Patient/pat-alice-001"},
@@ -1857,7 +1869,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			"status":       "completed",
 			"vaccineCode": map[string]any{
 				"coding": []map[string]any{
-					{"system": "http://hl7.org/fhir/sid/cvx", "code": "141", "display": "Influenza, seasonal, injectable"},
+					{"system": "http://hl7.org/fhir/sid/cvx", "code": "141", "display": "Influenza, split virus, trivalent, preservative"},
 				},
 			},
 			"patient":            map[string]any{"reference": "Patient/pat-alice-001"},
@@ -1999,7 +2011,6 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			"status":       "final",
 			"category": []map[string]any{
 				{"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/observation-category", "code": "survey", "display": "Survey"}}},
-				{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-tags", "code": "sdoh", "display": "SDOH"}}},
 				{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-category", "code": "sdoh", "display": "SDOH"}}},
 			},
 			"code":              map[string]any{"coding": []map[string]any{{"system": "http://loinc.org", "code": "93030-5", "display": "Has lack of transportation kept you from medical appointments, meetings, work, or from getting things needed for daily living"}}},
@@ -2021,7 +2032,7 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			"category": []map[string]any{
 				{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-category", "code": "treatment-intervention-preference", "display": "Treatment Intervention Preference"}}},
 			},
-			"code":              map[string]any{"coding": []map[string]any{{"system": "http://loinc.org", "code": "75773-2", "display": "Goals, preferences, and priorities for medical treatment"}}},
+			"code":              map[string]any{"coding": []map[string]any{{"system": "http://loinc.org", "code": "75773-2", "display": "Goals, preferences, and priorities for medical treatment Narrative - Reported"}}},
 			"subject":           map[string]any{"reference": "Patient/pat-alice-001"},
 			"performer":         []map[string]any{{"reference": "Practitioner/prac-cardiology-1"}},
 			"effectiveDateTime": "2026-01-15T09:18:00Z",
@@ -2068,13 +2079,13 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			"category": []map[string]any{
 				{"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/observation-category", "code": "social-history", "display": "Social History"}}},
 			},
-			"code":              map[string]any{"coding": []map[string]any{{"system": "http://loinc.org", "code": "86645-9", "display": "Pregnancy intention in the next year"}}},
+			"code":              map[string]any{"coding": []map[string]any{{"system": "http://loinc.org", "code": "86645-9", "display": "Pregnancy intention in the next year - Reported"}}},
 			"subject":           map[string]any{"reference": "Patient/pat-alice-001"},
 			"performer":         []map[string]any{{"reference": "Practitioner/prac-cardiology-1"}},
 			"effectiveDateTime": "2026-01-15T09:18:00Z",
 			"valueCodeableConcept": map[string]any{
 				"coding": []map[string]any{
-					{"system": "http://snomed.info/sct", "code": "454411000124108", "display": "No intention of becoming pregnant in next year"},
+					{"system": "http://snomed.info/sct", "code": "454411000124108", "display": "Wants to become pregnant"},
 				},
 			},
 		}),
@@ -2177,7 +2188,6 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			"status":       "final",
 			"category": []map[string]any{
 				{"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/observation-category", "code": "social-history", "display": "Social History"}}},
-				{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-tags", "code": "sdoh", "display": "SDOH"}}},
 			},
 			"code":              map[string]any{"coding": []map[string]any{{"system": "http://loinc.org", "code": "76690-7", "display": "Sexual orientation"}}},
 			"subject":           map[string]any{"reference": "Patient/pat-alice-001"},
@@ -2195,9 +2205,8 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			"status":       "final",
 			"category": []map[string]any{
 				{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-observation-category", "code": "clinical-test", "display": "Clinical Test"}}},
-				{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-category", "code": "clinical-test", "display": "Clinical Test"}}},
 			},
-			"code":              map[string]any{"coding": []map[string]any{{"system": "http://loinc.org", "code": "34534-8", "display": "EKG 12 channel panel"}}},
+			"code":              map[string]any{"coding": []map[string]any{{"system": "http://loinc.org", "code": "34534-8", "display": "12 lead EKG panel"}}},
 			"subject":           map[string]any{"reference": "Patient/pat-alice-001"},
 			"performer":         []map[string]any{{"reference": "Practitioner/prac-cardiology-1"}},
 			"effectiveDateTime": "2026-01-15T09:35:00Z",
@@ -2209,10 +2218,9 @@ func CohortTransactionBundleJSON() ([]byte, error) {
 			"status":       "final",
 			"category": []map[string]any{
 				{"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/observation-category", "code": "survey", "display": "Survey"}}},
-				{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-tags", "code": "sdoh", "display": "SDOH"}}},
 				{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-category", "code": "sdoh", "display": "SDOH"}}},
 			},
-			"code":              map[string]any{"coding": []map[string]any{{"system": "http://loinc.org", "code": "44250-9", "display": "Little interest or pleasure in doing things"}}},
+			"code":              map[string]any{"coding": []map[string]any{{"system": "http://loinc.org", "code": "44250-9", "display": "Little interest or pleasure in doing things in last 2 weeks"}}},
 			"subject":           map[string]any{"reference": "Patient/pat-alice-001"},
 			"performer":         []map[string]any{{"reference": "Practitioner/prac-cardiology-1"}},
 			"effectiveDateTime": "2026-01-15T09:19:00Z",

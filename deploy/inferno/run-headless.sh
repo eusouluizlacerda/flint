@@ -75,7 +75,8 @@ PAS_TENANT="${FLINT_PAS_TENANT:-pas}"
 CPDS_TENANT="${FLINT_CPDS_TENANT:-cpds}"
 USQC_TENANT="${FLINT_USQC_TENANT:-usqc}"
 CCRR_TENANT="${FLINT_CCRR_TENANT:-ccrr}"
-echo "==> Seeding Plan-Net, Formulary, CARIN BB, PDex, PAS, CPDS, US Quality Core, & CCRR cohorts"
+USCORE8_TENANT="${FLINT_USCORE8_TENANT:-uscore8}"
+echo "==> Seeding Plan-Net, Formulary, CARIN BB, PDex, PAS, CPDS, US Quality Core, CCRR, & US Core v8.0.0 cohorts"
 if [[ -x "${REPO_ROOT}/bin/seed" ]]; then
   "${REPO_ROOT}/bin/seed" -url "${FLINT_BASE_URL}" -tenant "${PLANNET_TENANT}" -suite plannet -token "${ACCESS_TOKEN}" >/dev/null
   "${REPO_ROOT}/bin/seed" -url "${FLINT_BASE_URL}" -tenant "${FORMULARY_TENANT}" -suite formulary -token "${ACCESS_TOKEN}" >/dev/null
@@ -85,6 +86,7 @@ if [[ -x "${REPO_ROOT}/bin/seed" ]]; then
   "${REPO_ROOT}/bin/seed" -url "${FLINT_BASE_URL}" -tenant "${CPDS_TENANT}" -suite cpds -token "${ACCESS_TOKEN}" >/dev/null
   "${REPO_ROOT}/bin/seed" -url "${FLINT_BASE_URL}" -tenant "${USQC_TENANT}" -suite usqc -token "${ACCESS_TOKEN}" >/dev/null
   "${REPO_ROOT}/bin/seed" -url "${FLINT_BASE_URL}" -tenant "${CCRR_TENANT}" -suite ccrr -token "${ACCESS_TOKEN}" >/dev/null
+  "${REPO_ROOT}/bin/seed" -url "${FLINT_BASE_URL}" -tenant "${USCORE8_TENANT}" -suite uscore8 -token "${ACCESS_TOKEN}" >/dev/null
 else
   (cd "${REPO_ROOT}" && go run ./cmd/seed -url "${FLINT_BASE_URL}" -tenant "${PLANNET_TENANT}" -suite plannet -token "${ACCESS_TOKEN}" >/dev/null)
   (cd "${REPO_ROOT}" && go run ./cmd/seed -url "${FLINT_BASE_URL}" -tenant "${FORMULARY_TENANT}" -suite formulary -token "${ACCESS_TOKEN}" >/dev/null)
@@ -94,6 +96,7 @@ else
   (cd "${REPO_ROOT}" && go run ./cmd/seed -url "${FLINT_BASE_URL}" -tenant "${CPDS_TENANT}" -suite cpds -token "${ACCESS_TOKEN}" >/dev/null)
   (cd "${REPO_ROOT}" && go run ./cmd/seed -url "${FLINT_BASE_URL}" -tenant "${USQC_TENANT}" -suite usqc -token "${ACCESS_TOKEN}" >/dev/null)
   (cd "${REPO_ROOT}" && go run ./cmd/seed -url "${FLINT_BASE_URL}" -tenant "${CCRR_TENANT}" -suite ccrr -token "${ACCESS_TOKEN}" >/dev/null)
+  (cd "${REPO_ROOT}" && go run ./cmd/seed -url "${FLINT_BASE_URL}" -tenant "${USCORE8_TENANT}" -suite uscore8 -token "${ACCESS_TOKEN}" >/dev/null)
 fi
 
 cd "${HEADLESS_DIR}"
@@ -156,6 +159,7 @@ VALIDATOR_BRIDGE_PORT="${VALIDATOR_BRIDGE_PORT}" \
 FLINT_CDS_HOOKS_JKU_ALLOWLIST="${FLINT_CDS_HOOKS_JKU_ALLOWLIST:-http://127.0.0.1:14569/}" \
 FLINT_BASE_URL="${FLINT_BASE_URL}" \
 FLINT_TENANT="${FLINT_TENANT}" \
+FLINT_USCORE8_TENANT="${USCORE8_TENANT}" \
 FLINT_FHIR_URL="${FLINT_FHIR_URL}" \
 INFERNO_PATIENT_IDS="${INFERNO_PATIENT_IDS}" \
 INFERNO_ACCESS_TOKEN="${ACCESS_TOKEN}" \

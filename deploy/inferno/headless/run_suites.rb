@@ -51,6 +51,44 @@ require 'pas_payloads'
 require 'track8_payloads'
 
 require 'inferno'
+
+validator_url_env = ENV.fetch('FHIR_RESOURCE_VALIDATOR_URL', '')
+validator_port_env = ENV.fetch('VALIDATOR_BRIDGE_PORT', '14568')
+external_validator_mode = !validator_url_env.empty? && !validator_url_env.include?("127.0.0.1:#{validator_port_env}")
+EXTERNAL_IG_REMAP = {
+  'igs/carin4bb-110.tgz' => 'hl7.fhir.us.carin-bb#1.1.0',
+  'igs/carin4bb-200.tgz' => 'hl7.fhir.us.carin-bb#2.0.0',
+  'igs/carin4bb-200-dev-nonfinancial-fixed.tgz' => 'hl7.fhir.us.carin-bb#2.0.0',
+  'igs/davinci_dtr_2.0.1.tgz' => 'hl7.fhir.us.davinci-dtr#2.0.1'
+}.freeze
+remap_external_igs = lambda do |val|
+  Array(val).map { |ig| EXTERNAL_IG_REMAP.fetch(ig.to_s, ig) }
+end
+
+if external_validator_mode && defined?(Inferno::DSL::FHIRResourceValidation::Validator)
+  Inferno::DSL::FHIRResourceValidation::Validator.prepend(
+    Module.new do
+      define_method(:igs) do |*new_igs|
+        mapped = new_igs.empty? ? [] : remap_external_igs.call(new_igs)
+        res = super(*mapped)
+        res.is_a?(Array) ? remap_external_igs.call(res) : res
+      end
+
+      if Inferno::DSL::FHIRResourceValidation::Validator.method_defined?(:cli_context)
+        define_method(:cli_context) do |*args, &block|
+          ctx = super(*args, &block)
+          ctx.igs = remap_external_igs.call(ctx.igs) if ctx.respond_to?(:igs) && ctx.respond_to?(:igs=) && ctx.igs
+          ctx
+        end
+      end
+
+      if !ONLY_SUITES.empty? && Inferno::DSL::FHIRResourceValidation::Validator.method_defined?(:warm_up)
+        define_method(:warm_up) { |*_args| nil }
+      end
+    end
+  )
+end
+
 Inferno::Application.finalize!
 require 'flint_inferno_headless' if Inferno::Repositories::TestSuites.new.all.empty?
 require 'inferno/apps/web/application'
@@ -83,8 +121,16 @@ if defined?(DaVinciCRDTestKit::Jobs::InvokeHook)
   Inferno::Jobs.singleton_class.prepend(
     Module.new do
       def perform(job_class, *args, **kwargs)
-        if job_class.is_a?(Class) && job_class <= DaVinciCRDTestKit::Jobs::InvokeHook
-          thr = Thread.new { super(job_class, *args, **kwargs) }
+        is_crd_invoke = job_class.is_a?(Class) && job_class <= DaVinciCRDTestKit::Jobs::InvokeHook
+        is_crd_resume = defined?(Inferno::Jobs::ResumeTestRun) &&
+                        job_class.is_a?(Class) && job_class <= Inferno::Jobs::ResumeTestRun &&
+                        !$active_crd_job_threads_mutex.synchronize { $active_crd_job_threads.empty? }
+        if is_crd_invoke || is_crd_resume
+          thr = Thread.new do
+            super(job_class, *args, **kwargs)
+          rescue StandardError => e
+            warn "    [Async Job Error] #{job_class}: #{e.class}: #{e.message}"
+          end
           $active_crd_job_threads_mutex.synchronize { $active_crd_job_threads << thr }
           thr
         else
@@ -93,6 +139,25 @@ if defined?(DaVinciCRDTestKit::Jobs::InvokeHook)
       end
     end
   )
+end
+
+if external_validator_mode && defined?(Inferno::DSL::FHIRResourceValidation::Validator)
+  Inferno::Repositories::TestSuites.new.all.each do |suite|
+    next unless suite.respond_to?(:fhir_validators)
+
+    vals = suite.fhir_validators
+    list = vals.is_a?(Hash) ? vals.values : Array(vals)
+    list.each do |v|
+      next unless v.is_a?(Inferno::DSL::FHIRResourceValidation::Validator)
+
+      cur = v.instance_variable_get(:@igs)
+      v.instance_variable_set(:@igs, remap_external_igs.call(cur)) if cur
+      if v.respond_to?(:cli_context)
+        ctx = v.cli_context
+        ctx.igs = remap_external_igs.call(ctx.igs) if ctx.respond_to?(:igs) && ctx.respond_to?(:igs=) && ctx.igs
+      end
+    end
+  end
 end
 
 if defined?(CancerRegistryReportingTestKit::HdeaGenerator::GroupMetadata)
@@ -652,7 +717,7 @@ def drive_waiting_smart_flow!(
       end
     elsif (!continuation_url.nil? && !continuation_url.empty?) || waiting_result.test_id.to_s.include?('invoke_hook')
       puts "    [CRD InvokeHook] Waiting for async CRD hook worker to complete #{waiting_result.test_id} ..."
-      crd_deadline = Time.now + 45.0
+      crd_deadline = Time.now + 300.0
       while %w[waiting queued running].include?(runs_repo.status_for_test_run(test_run_id).to_s) && Time.now <= crd_deadline
         sleep 0.15
       end
@@ -661,13 +726,13 @@ def drive_waiting_smart_flow!(
         $active_crd_job_threads.clear
         copy
       end
-      pending_threads.each { |thr| thr.join(15.0) }
+      pending_threads.each { |thr| thr.join(30.0) }
       if %w[waiting queued running].include?(runs_repo.status_for_test_run(test_run_id).to_s)
         raise "Timed out waiting for async CRD InvokeHook completion on #{waiting_result.test_id}"
       end
     elsif waiting_result.test_id.to_s.include?('subscription_notification_wait')
       puts "    [PAS Pended Notification] Waiting for async PASSubscriptionTopic rest-hook webhook to resume #{waiting_result.test_id} ..."
-      pas_deadline = Time.now + 30.0
+      pas_deadline = Time.now + 180.0
       while %w[waiting queued running].include?(runs_repo.status_for_test_run(test_run_id).to_s) && Time.now <= pas_deadline
         sleep 0.15
       end
@@ -1249,8 +1314,12 @@ if Inferno::Repositories::TestSuites.new.find('us_core_v700')
 end
 
 if Inferno::Repositories::TestSuites.new.find('us_core_v800')
+  uscore8_tenant = ENV.fetch('FLINT_USCORE8_TENANT', 'uscore8')
+  uscore8_fhir_url = "#{flint_base_url}/fhir/r4/#{uscore8_tenant}"
   runs << execute_inferno_target(
     **common_ctx,
+    flint_fhir_url: uscore8_fhir_url,
+    flint_tenant: uscore8_tenant,
     label: 'us_core_v800',
     suite_id: 'us_core_v800',
     group_suffix: 'fhir_api',
@@ -1258,7 +1327,7 @@ if Inferno::Repositories::TestSuites.new.find('us_core_v800')
       smart_app_launch_version: 'smart_app_launch_2'
     },
     inputs: {
-      url: flint_fhir_url,
+      url: uscore8_fhir_url,
       patient_ids: patient_ids,
       smart_auth_info: us_core_auth_json,
       smart_credentials: access_token

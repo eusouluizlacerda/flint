@@ -39,6 +39,9 @@ const (
 var supportedBackportTopics = map[string]string{
 	"https://inferno.healthit.gov/suites/custom/subscriptions_r5_backport_r4_client/topics/patient-admission": "Encounter",
 	"http://inferno.healthit.gov/suites/custom/subscriptions_r5_backport_r4_client/topics/patient-admission":  "Encounter",
+	"https://flint-fhir.io/fhir/SubscriptionTopic/encounter-complete":                                         "Encounter",
+	"https://flint-fhir.io/fhir/SubscriptionTopic/encounter-start":                                            "Encounter",
+	"https://flint-fhir.io/fhir/SubscriptionTopic/observation-vital-signs":                                    "Observation",
 	"http://example.org/FHIR/SubscriptionTopic/encounter-complete":                                            "Encounter",
 	"http://example.org/FHIR/R5/SubscriptionTopic/encounter-start":                                            "Encounter",
 	"http://hl7.org/fhir/uv/subscriptions-backport/SubscriptionTopic/r5-encounter-complete":                   "Encounter",
@@ -50,6 +53,9 @@ var supportedBackportTopics = map[string]string{
 func (s *Server) buildSubscriptionTopicExtensions() []map[string]any {
 	topics := make([]string, 0, len(supportedBackportTopics))
 	for k := range supportedBackportTopics {
+		if strings.Contains(k, "example.org/") {
+			continue
+		}
 		topics = append(topics, k)
 	}
 	sort.Strings(topics)

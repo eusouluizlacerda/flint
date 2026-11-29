@@ -211,14 +211,15 @@ func (s *Server) assembleIPSSummaryBundle(r *http.Request, tenant, patientID str
 			}
 			if isVitalSignObservation(res) {
 				vitalRefs = append(vitalRefs, ref)
-			} else {
+				addBundleEntry(inc.ResType, inc.ResID, res)
+			} else if isIPSResultObservation(res) {
 				resultRefs = append(resultRefs, ref)
+				addBundleEntry(inc.ResType, inc.ResID, res)
 			}
-			addBundleEntry(inc.ResType, inc.ResID, res)
 		case "DiagnosticReport":
 			resultRefs = append(resultRefs, ref)
 			addBundleEntry(inc.ResType, inc.ResID, res)
-		case "CarePlan", "Goal", "ServiceRequest":
+		case "CarePlan":
 			planRefs = append(planRefs, ref)
 			addBundleEntry(inc.ResType, inc.ResID, res)
 		case "DeviceUseStatement":
@@ -318,16 +319,16 @@ func (s *Server) assembleIPSSummaryBundle(r *http.Request, tenant, patientID str
 	if sec, ok := makeSection("History of Procedures", "47519-4", "History of Procedures Document", procedureRefs, false); ok {
 		sections = append(sections, sec)
 	}
-	if sec, ok := makeSection("Immunizations", "11369-6", "History of Immunization Narrative", immunRefs, false); ok {
+	if sec, ok := makeSection("Immunizations", "11369-6", "History of Immunization note", immunRefs, false); ok {
 		sections = append(sections, sec)
 	}
 	if sec, ok := makeSection("History of Medical Device Use", "46264-8", "History of medical device use", deviceRefs, false); ok {
 		sections = append(sections, sec)
 	}
-	if sec, ok := makeSection("Vital Signs", "8716-3", "Vital signs", vitalRefs, false); ok {
+	if sec, ok := makeSection("Vital Signs", "8716-3", "Vital signs note", vitalRefs, false); ok {
 		sections = append(sections, sec)
 	}
-	if sec, ok := makeSection("Diagnostic Results", "30954-2", "Relevant diagnostic tests/laboratory data Narrative", resultRefs, false); ok {
+	if sec, ok := makeSection("Diagnostic Results", "30954-2", "Relevant diagnostic tests/laboratory data note", resultRefs, false); ok {
 		sections = append(sections, sec)
 	}
 	if sec, ok := makeSection("Plan of Treatment", "18776-5", "Plan of care note", planRefs, false); ok {
@@ -468,6 +469,49 @@ func collectRelativeRefsFromMap(v any, out *[]string) {
 			collectRelativeRefsFromMap(elem, out)
 		}
 	}
+}
+
+func isIPSResultObservation(obs map[string]any) bool {
+	if obs == nil {
+		return false
+	}
+	if cats, ok := obs["category"].([]any); ok {
+		for _, c := range cats {
+			cm, ok := c.(map[string]any)
+			if !ok {
+				continue
+			}
+			codings, _ := cm["coding"].([]any)
+			for _, cd := range codings {
+				cdm, ok := cd.(map[string]any)
+				if !ok {
+					continue
+				}
+				code, _ := cdm["code"].(string)
+				switch strings.ToLower(strings.TrimSpace(code)) {
+				case "social-history", "survey", "sdoh", "functional-status",
+					"disability-status", "cognitive-status",
+					"care-experience-preference", "treatment-intervention-preference":
+					return false
+				}
+			}
+		}
+	}
+	if codeObj, ok := obs["code"].(map[string]any); ok {
+		if codings, ok := codeObj["coding"].([]any); ok {
+			for _, cd := range codings {
+				cdm, ok := cd.(map[string]any)
+				if !ok {
+					continue
+				}
+				switch cdm["code"] {
+				case "86645-9", "45473-6", "75773-2", "44250-9", "76690-7", "95541-9":
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 func isVitalSignObservation(obs map[string]any) bool {

@@ -328,7 +328,7 @@ module FlintTrack8Payloads
       total: 1,
       entry: [
         {
-          fullUrl: "http://example.org/fhir/Coverage/#{cov_id}",
+          fullUrl: "https://flint-fhir.io/fhir/Coverage/#{cov_id}",
           resource: crd_coverage(cov_id, pat_id),
           search: { mode: 'match' }
         }
@@ -741,12 +741,32 @@ module FlintTrack8Payloads
         {
           linkId: 'q1',
           text: 'Primary Oxygen Saturation Reading',
-          answer: [{ valueString: '86% on room air' }]
+          answer: [
+            {
+              extension: [
+                {
+                  url: 'http://hl7.org/fhir/us/davinci-dtr/StructureDefinition/information-origin',
+                  extension: [{ url: 'source', valueCode: 'auto-client' }]
+                }
+              ],
+              valueString: '86% on room air'
+            }
+          ]
         },
         {
           linkId: 'q2',
           text: 'Confirmed Hypoxemia Diagnosis Details',
-          answer: [{ valueString: 'Chronic obstructive pulmonary disease with acute hypoxemia' }]
+          answer: [
+            {
+              extension: [
+                {
+                  url: 'http://hl7.org/fhir/us/davinci-dtr/StructureDefinition/information-origin',
+                  extension: [{ url: 'source', valueCode: 'auto-client' }]
+                }
+              ],
+              valueString: 'Chronic obstructive pulmonary disease with acute hypoxemia'
+            }
+          ]
         }
       ]
     }

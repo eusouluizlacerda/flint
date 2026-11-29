@@ -42,7 +42,7 @@ func plannetNewPatientsExt(networkRef string) map[string]any {
 						{
 							"system":  "http://hl7.org/fhir/us/davinci-pdex-plan-net/CodeSystem/AcceptingPatientsCS",
 							"code":    "newpt",
-							"display": "Accepting existing patients and new patients",
+							"display": "Accepting",
 						},
 					},
 				},
@@ -62,7 +62,7 @@ func plannetQualificationExt(issuerRef string) map[string]any {
 			{
 				"url": "identifier",
 				"valueIdentifier": map[string]any{
-					"system": "http://acme-health.example.org/credentials",
+					"system": "https://flint-fhir.io/credentials",
 					"value":  "CRED-MA-9001",
 				},
 			},
@@ -166,7 +166,7 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 				},
 			},
 			"payloadMimeType": []string{"application/fhir+json"},
-			"address":         "https://fhir.acme-health.example.org/r4",
+			"address":         "https://flint-fhir.io/r4",
 		}),
 
 		putEntry("Organization/plannet-org-parent", map[string]any{
@@ -360,8 +360,8 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 					"coding": []map[string]any{
 						{
 							"system":  "http://hl7.org/fhir/us/davinci-pdex-plan-net/CodeSystem/OrgTypeCS",
-							"code":    "dept",
-							"display": "Hospital Department",
+							"code":    "fac",
+							"display": "Facility",
 						},
 					},
 				},
@@ -424,7 +424,7 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 							{"system": "http://terminology.hl7.org/CodeSystem/v2-0203", "code": "XX", "display": "Organization identifier"},
 						},
 					},
-					"system": "http://acme-health.example.org/network-id",
+					"system": "https://flint-fhir.io/network-id",
 					"value":  "NET-PPO-MA-001",
 				},
 			},
@@ -441,9 +441,6 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 				},
 			},
 			"name": "Acme Cardiology Specialty Clinic PPO Network",
-			"telecom": []map[string]any{
-				{"system": "phone", "value": "800-555-3100"},
-			},
 			"address": []map[string]any{
 				{
 					"line":       []string{"100 Main St"},
@@ -486,7 +483,7 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 							{"system": "http://terminology.hl7.org/CodeSystem/v2-0203", "code": "XX", "display": "Organization identifier"},
 						},
 					},
-					"system": "http://acme-health.example.org/network-id",
+					"system": "https://flint-fhir.io/network-id",
 					"value":  "NET-CARDIO-MA-002",
 				},
 			},
@@ -503,9 +500,6 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 				},
 			},
 			"name": "Acme Cardiology Specialty Clinic Regional Network",
-			"telecom": []map[string]any{
-				{"system": "phone", "value": "800-555-3200"},
-			},
 			"address": []map[string]any{
 				{
 					"line":       []string{"250 CambridgePark Dr"},
@@ -553,7 +547,7 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 					"url": "http://hl7.org/fhir/StructureDefinition/location-boundary-geojson",
 					"valueAttachment": map[string]any{
 						"contentType": "application/geo+json",
-						"url":         "https://acme-health.example.org/geo/ma.geojson",
+						"url":         "https://flint-fhir.io/geo/ma.geojson",
 					},
 				},
 			},
@@ -564,7 +558,7 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 							{"system": "http://terminology.hl7.org/CodeSystem/v2-0203", "code": "FI", "display": "Facility ID"},
 						},
 					},
-					"system": "http://acme-health.example.org/location-id",
+					"system": "https://flint-fhir.io/location-id",
 					"value":  "LOC-BOSTON-CAMPUS",
 				},
 			},
@@ -572,7 +566,6 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 			"name":        "Acme Boston Medical Campus",
 			"alias":       []string{"Boston Campus"},
 			"description": "Main medical campus serving Greater Boston",
-			"mode":        "instance",
 			"type": []map[string]any{
 				{
 					"coding": []map[string]any{
@@ -640,7 +633,7 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 					"url": "http://hl7.org/fhir/StructureDefinition/location-boundary-geojson",
 					"valueAttachment": map[string]any{
 						"contentType": "application/geo+json",
-						"url":         "https://acme-health.example.org/geo/cambridge.geojson",
+						"url":         "https://flint-fhir.io/geo/cambridge.geojson",
 					},
 				},
 			},
@@ -651,7 +644,7 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 							{"system": "http://terminology.hl7.org/CodeSystem/v2-0203", "code": "FI", "display": "Facility ID"},
 						},
 					},
-					"system": "http://acme-health.example.org/location-id",
+					"system": "https://flint-fhir.io/location-id",
 					"value":  "LOC-CAMBRIDGE-CARDIO",
 				},
 			},
@@ -659,11 +652,10 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 			"name":        "Acme Cambridge Cardiology Suite 300",
 			"alias":       []string{"Cambridge Heart Suite"},
 			"description": "Outpatient cardiology clinic suite",
-			"mode":        "instance",
 			"type": []map[string]any{
 				{
 					"coding": []map[string]any{
-						{"system": "http://terminology.hl7.org/CodeSystem/v3-RoleCode", "code": "CARD", "display": "Ambulatory Health Care Facilities; Clinic/Center; Cardiology"},
+						{"system": "http://terminology.hl7.org/CodeSystem/v3-RoleCode", "code": "CARD", "display": "Cardiology clinic"},
 					},
 				},
 			},
@@ -732,7 +724,7 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 							{"system": "http://terminology.hl7.org/CodeSystem/v2-0203", "code": "FI", "display": "Facility ID"},
 						},
 					},
-					"system": "http://acme-health.example.org/location-id",
+					"system": "https://flint-fhir.io/location-id",
 					"value":  "LOC-CAMBRIDGE-CARDIO-RM1",
 				},
 			},
@@ -740,11 +732,10 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 			"name":        "Acme Cambridge Cardiology Exam Suite 301",
 			"alias":       []string{"Cardiology Exam Suite 301"},
 			"description": "Diagnostic echocardiography exam suite",
-			"mode":        "instance",
 			"type": []map[string]any{
 				{
 					"coding": []map[string]any{
-						{"system": "http://terminology.hl7.org/CodeSystem/v3-RoleCode", "code": "CARD", "display": "Ambulatory Health Care Facilities; Clinic/Center; Cardiology"},
+						{"system": "http://terminology.hl7.org/CodeSystem/v3-RoleCode", "code": "CARD", "display": "Cardiology clinic"},
 					},
 				},
 			},
@@ -818,7 +809,7 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 							{"system": "http://terminology.hl7.org/CodeSystem/v2-0203", "code": "PRN", "display": "Provider number"},
 						},
 					},
-					"system": "http://acme-health.example.org/service-id",
+					"system": "https://flint-fhir.io/service-id",
 					"value":  "SVC-CARDIO-001",
 				},
 			},
@@ -830,7 +821,7 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 						{
 							"system":  "http://hl7.org/fhir/us/davinci-pdex-plan-net/CodeSystem/HealthcareServiceCategoryCS",
 							"code":    "outpat",
-							"display": "Outpatient",
+							"display": "Clinic or Outpatient Facility",
 						},
 					},
 				},
@@ -974,7 +965,7 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 									{
 										"system":  "http://hl7.org/fhir/us/davinci-pdex-plan-net/CodeSystem/LanguageProficiencyCS",
 										"code":    "50",
-										"display": "Native or bilingual proficiency",
+										"display": "Functional native proficiency",
 									},
 								},
 							},
@@ -1008,7 +999,7 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 							{"system": "http://terminology.hl7.org/CodeSystem/v2-0203", "code": "PRN", "display": "Provider number"},
 						},
 					},
-					"system": "http://acme-health.example.org/role-id",
+					"system": "https://flint-fhir.io/role-id",
 					"value":  "ROLE-CHEN-001",
 				},
 			},
@@ -1097,7 +1088,7 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 							{"system": "http://terminology.hl7.org/CodeSystem/v2-0203", "code": "PRN", "display": "Provider number"},
 						},
 					},
-					"system": "http://acme-health.example.org/role-id",
+					"system": "https://flint-fhir.io/role-id",
 					"value":  "ROLE-CHEN-002",
 				},
 			},
@@ -1169,7 +1160,7 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 							{"system": "http://terminology.hl7.org/CodeSystem/v2-0203", "code": "PRN", "display": "Provider number"},
 						},
 					},
-					"system": "http://acme-health.example.org/orgaffil-id",
+					"system": "https://flint-fhir.io/orgaffil-id",
 					"value":  "AFFIL-CARDIO-001",
 				},
 			},
@@ -1188,8 +1179,8 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 					"coding": []map[string]any{
 						{
 							"system":  "http://hl7.org/fhir/us/davinci-pdex-plan-net/CodeSystem/OrganizationAffiliationRoleCS",
-							"code":    "provider",
-							"display": "Provider",
+							"code":    "outpatient",
+							"display": "Clinic or Outpatient Facility",
 						},
 					},
 				},
@@ -1228,7 +1219,7 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 							{"system": "http://terminology.hl7.org/CodeSystem/v2-0203", "code": "NIIP", "display": "National Insurance Payor Identifier (Payor)"},
 						},
 					},
-					"system":   "http://acme-health.example.org/plan-id",
+					"system":   "https://flint-fhir.io/plan-id",
 					"value":    "PLAN-PPO-GOLD-2026",
 					"assigner": map[string]any{"reference": "Organization/plannet-org-clinic"},
 				},
@@ -1282,7 +1273,7 @@ func PlanNetTransactionBundleJSON() ([]byte, error) {
 							{
 								"system":  "http://hl7.org/fhir/us/davinci-pdex-plan-net/CodeSystem/InsurancePlanTypeCS",
 								"code":    "gold",
-								"display": "Gold",
+								"display": "Gold-QHP",
 							},
 						},
 					},
@@ -1321,7 +1312,7 @@ func DrugFormularyTransactionBundleJSON() ([]byte, error) {
 					"url": "http://hl7.org/fhir/StructureDefinition/location-boundary-geojson",
 					"valueAttachment": map[string]any{
 						"contentType": "application/geo+json",
-						"url":         "https://acme-health.example.org/geo/ma-service-area.geojson",
+						"url":         "https://flint-fhir.io/geo/ma-service-area.geojson",
 					},
 				},
 			},
@@ -1344,7 +1335,7 @@ func DrugFormularyTransactionBundleJSON() ([]byte, error) {
 			},
 			"identifier": []map[string]any{
 				{
-					"system": "http://acme-health.example.org/formulary-id",
+					"system": "https://flint-fhir.io/formulary-id",
 					"value":  "FORM-2026-001",
 				},
 			},
@@ -1378,7 +1369,7 @@ func DrugFormularyTransactionBundleJSON() ([]byte, error) {
 			},
 			"identifier": []map[string]any{
 				{
-					"system": "http://acme-health.example.org/payer-plan-id",
+					"system": "https://flint-fhir.io/payer-plan-id",
 					"value":  "PAYER-PLAN-2026-001",
 				},
 			},
@@ -1407,7 +1398,7 @@ func DrugFormularyTransactionBundleJSON() ([]byte, error) {
 					"name": map[string]any{"text": "Pharmacy Member Services"},
 					"telecom": []map[string]any{
 						{"system": "phone", "value": "800-555-6000"},
-						{"system": "url", "value": "https://acme-health.example.org/pharmacy"},
+						{"system": "url", "value": "https://flint-fhir.io/pharmacy"},
 					},
 				},
 			},
@@ -1523,8 +1514,8 @@ func DrugFormularyTransactionBundleJSON() ([]byte, error) {
 													"coding": []map[string]any{
 														{
 															"system":  "http://hl7.org/fhir/us/davinci-drug-formulary/CodeSystem/usdf-CostShareOptionCS-TEMPORARY-TRIAL-USE",
-															"code":    "coinsurance-not-applicable",
-															"display": "No Coinsurance",
+															"code":    "no-charge",
+															"display": "No Charge",
 														},
 													},
 												},
@@ -1557,11 +1548,6 @@ func DrugFormularyTransactionBundleJSON() ([]byte, error) {
 						"system":  "http://www.nlm.nih.gov/research/umls/rxnorm",
 						"code":    "314076",
 						"display": "lisinopril 10 MG Oral Tablet",
-					},
-					{
-						"system":  "http://www.nlm.nih.gov/research/umls/rxnorm",
-						"code":    "1156189",
-						"display": "lisinopril Oral Product",
 					},
 				},
 			},
@@ -1640,7 +1626,7 @@ func DrugFormularyTransactionBundleJSON() ([]byte, error) {
 			"code": map[string]any{
 				"coding": []map[string]any{
 					{
-						"system":  "http://hl7.org/fhir/us/davinci-drug-formulary/CodeSystem/usdf-InsuranceItemTypeCS-TEMPORARY-TRIAL-USE",
+						"system":  "http://hl7.org/fhir/us/davinci-drug-formulary/CodeSystem/usdf-InsuranceItemTypeCS",
 						"code":    "formulary-item",
 						"display": "Formulary Item",
 					},

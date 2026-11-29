@@ -8041,46 +8041,30 @@ func (s *Server) buildCapabilityStatement(r *http.Request) map[string]any {
 			})
 		}
 	}
-	resEntries = append(resEntries, map[string]any{
-		"type":              "ViewDefinition",
-		"profile":           "http://hl7.org/fhir/uv/sql-on-fhir/StructureDefinition/ViewDefinition",
-		"versioning":        "versioned-update",
-		"readHistory":       false,
-		"updateCreate":      true,
-		"conditionalCreate": false,
-		"conditionalRead":   "not-supported",
-		"conditionalUpdate": false,
-		"conditionalDelete": "not-supported",
-		"interaction": []map[string]string{
-			{"code": "read"},
-			{"code": "create"},
-			{"code": "update"},
-			{"code": "delete"},
-			{"code": "search-type"},
-		},
-		"operation": []map[string]string{
-			{
-				"name":       "run",
-				"definition": "http://hl7.org/fhir/uv/sql-on-fhir/OperationDefinition/ViewDefinition-run",
-			},
-			{
-				"name":       "export",
-				"definition": "http://hl7.org/fhir/uv/sql-on-fhir/OperationDefinition/ViewDefinition-export",
-			},
-			{
-				"name":       "sql",
-				"definition": "http://flint.fhir.org/OperationDefinition/ViewDefinition-sql",
-			},
-		},
-	})
-
 	smartCfg := s.resolveSMARTConfig(r)
+	tenant := ""
+	if r != nil {
+		tenant = strings.TrimSpace(r.PathValue("tenant"))
+	}
+	if tenant == "" {
+		tenant = "demo"
+	}
+	implURL := strings.TrimRight(requestBaseURL(r), "/")
+	if implURL == "" {
+		implURL = "https://flint-fhir.io"
+	}
+	implURL += "/fhir/r4/" + tenant
 
 	cap := map[string]any{
 		"resourceType": "CapabilityStatement",
 		"status":       "active",
+		"date":         serviceBaseURLTimestamp,
 		"kind":         "instance",
 		"fhirVersion":  "4.0.1",
+		"implementation": map[string]any{
+			"description": "Flint FHIR R4 Server",
+			"url":         implURL,
+		},
 		"instantiates": []string{
 			"http://hl7.org/fhir/us/core/CapabilityStatement/us-core-server",
 			"http://hl7.org/fhir/uv/ipa/CapabilityStatement/ipa-server",
