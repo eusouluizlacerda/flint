@@ -481,7 +481,7 @@ func (s *Server) handleCRDServiceInvoke(w http.ResponseWriter, r *http.Request, 
 			}
 			if isV221 {
 				subExts = append(subExts,
-					map[string]any{"url": "doc-purpose", "valueCode": "withpa"},
+					map[string]any{"url": "doc-purpose", "valueCode": "withorder"},
 					map[string]any{"url": "expiry-date", "valueDate": expiry},
 				)
 			}

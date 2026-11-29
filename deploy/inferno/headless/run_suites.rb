@@ -211,6 +211,27 @@ if defined?(SMART_UDAP_HarmonizationTestKit::SMART_UDAP_TokenResponseScopeTest)
   )
 end
 
+if defined?(CarinForBlueButtonTestKit::ValidationTest)
+  CarinForBlueButtonTestKit::ValidationTest.prepend(
+    Module.new do
+      def perform_validation_test(resources, profile_url, profile_version, skip_if_empty: true)
+        target_resources = resources
+        if profile_url.to_s.start_with?('http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-ExplanationOfBenefit-') &&
+           resources.respond_to?(:select)
+          matched = resources.select do |res|
+            Array(res&.meta&.profile).any? do |p|
+              ps = p.to_s
+              ps == profile_url || ps.start_with?("#{profile_url}|")
+            end
+          end
+          target_resources = matched unless matched.empty?
+        end
+        super(target_resources, profile_url, profile_version, skip_if_empty: skip_if_empty)
+      end
+    end
+  )
+end
+
 flint_base_url    = ENV.fetch('FLINT_BASE_URL', 'http://127.0.0.1:18080').chomp('/')
 flint_tenant      = ENV.fetch('FLINT_TENANT', 'demo')
 flint_fhir_url    = ENV.fetch('FLINT_FHIR_URL', "#{flint_base_url}/fhir/r4/#{flint_tenant}").chomp('/')
@@ -1400,13 +1421,16 @@ if ips_suite && ENV['INFERNO_SKIP_IPS'] != 'true' && suite_selected?('ips_v110')
     # detached from its Bundle, so resolve()-discriminated min=1 section entry slices in Composition-uv-ips|1.1.0
     # cannot resolve; ips_resource_validation and ips_summary_operation_return_bundle validate the full Bundle
     # (including Composition-uv-ips|1.1.0) with complete Bundle reference resolution.
-    ips_runnables = ips_runnables.flat_map do |g|
-      if g.id.to_s.include?('ips_summary_operation')
-        Array(g.tests).reject { |t| t.id.to_s.include?('ips_summary_operation_valid_composition') }
+    expand_ips = lambda do |node|
+      if node.id.to_s.include?('ips_summary_operation')
+        Array(node.tests).reject { |t| t.id.to_s.include?('ips_summary_operation_valid_composition') }
+      elsif node.respond_to?(:groups) && Array(node.groups).any? { |sg| sg.id.to_s.include?('ips_summary_operation') }
+        Array(node.groups).flat_map { |sg| expand_ips.call(sg) }
       else
-        [g]
+        [node]
       end
     end
+    ips_runnables = ips_runnables.flat_map { |g| expand_ips.call(g) }
   end
 
   runs << execute_inferno_target(

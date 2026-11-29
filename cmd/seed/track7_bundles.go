@@ -673,6 +673,11 @@ func c4bbTransactionBundleJSON(v200 bool) ([]byte, error) {
 							{"system": "http://hl7.org/fhir/us/carin-bb/CodeSystem/C4BBClaimCareTeamRole", "code": outpatientCareTeamRole},
 						},
 					},
+					"qualification": map[string]any{
+						"coding": []map[string]any{
+							{"system": "http://nucc.org/provider-taxonomy", "code": "207RC0000X"},
+						},
+					},
 				},
 			},
 			"supportingInfo": outSupportingInfo,
@@ -1076,6 +1081,55 @@ func PDexTransactionBundleJSON() ([]byte, error) {
 		return nil, err
 	}
 	rawEntries, _ := baseBundle["entry"].([]any)
+	for _, rawEntry := range rawEntries {
+		entryMap, ok := rawEntry.(map[string]any)
+		if !ok {
+			continue
+		}
+		res, ok := entryMap["resource"].(map[string]any)
+		if !ok {
+			continue
+		}
+		rt, _ := res["resourceType"].(string)
+		rid, _ := res["id"].(string)
+		switch {
+		case rt == "Patient" && rid == "pat-alice-001":
+			if exts, ok := res["extension"].([]any); ok {
+				filtered := make([]any, 0, 3)
+				for _, rawExt := range exts {
+					extMap, ok := rawExt.(map[string]any)
+					if !ok {
+						continue
+					}
+					switch extMap["url"] {
+					case "http://hl7.org/fhir/us/core/StructureDefinition/us-core-race",
+						"http://hl7.org/fhir/us/core/StructureDefinition/us-core-ethnicity",
+						"http://hl7.org/fhir/us/core/StructureDefinition/us-core-birthsex":
+						filtered = append(filtered, extMap)
+					}
+				}
+				res["extension"] = filtered
+			}
+			res["meta"] = map[string]any{
+				"profile": []string{
+					"http://hl7.org/fhir/us/core/StructureDefinition/us-core-patient",
+					"http://hl7.org/fhir/us/davinci-hrex/StructureDefinition/hrex-patient-demographics",
+				},
+			}
+		case rt == "Coverage" && rid == "cov-alice-medicare":
+			res["meta"] = map[string]any{
+				"profile": []string{"http://hl7.org/fhir/us/davinci-hrex/StructureDefinition/hrex-coverage"},
+			}
+			res["subscriber"] = map[string]any{"reference": "Patient/pat-alice-001"}
+		case rt == "Organization" && rid == "org-flint-health":
+			res["meta"] = map[string]any{
+				"profile": []string{
+					"http://hl7.org/fhir/us/core/StructureDefinition/us-core-organization",
+					"http://hl7.org/fhir/us/davinci-hrex/StructureDefinition/hrex-organization",
+				},
+			}
+		}
+	}
 
 	pdexReviewAction := map[string]any{
 		"url": "http://hl7.org/fhir/us/davinci-pdex/StructureDefinition/extension-reviewAction",
@@ -1098,7 +1152,6 @@ func PDexTransactionBundleJSON() ([]byte, error) {
 			"meta": map[string]any{
 				"profile": []string{
 					"http://hl7.org/fhir/us/davinci-pdex/StructureDefinition/pdex-priorauthorization|2.0.0",
-					"http://hl7.org/fhir/us/davinci-pdex/StructureDefinition/pdex-priorauthorization",
 				},
 			},
 			"extension": []map[string]any{
@@ -1173,7 +1226,7 @@ func PDexTransactionBundleJSON() ([]byte, error) {
 							"category": map[string]any{
 								"coding": []map[string]any{
 									{"system": "http://hl7.org/fhir/us/davinci-pdex/CodeSystem/PDexAdjudicationDiscriminator", "code": "allowedunits"},
-									{"system": "http://terminology.hl7.org/CodeSystem/adjudication", "code": "eligible"},
+									{"system": "http://hl7.org/fhir/us/davinci-pdex/CodeSystem/PDexPayerAdjudicationStatus", "code": "innetwork", "display": "In Network"},
 								},
 							},
 							"value": 1,
@@ -1182,7 +1235,7 @@ func PDexTransactionBundleJSON() ([]byte, error) {
 							"category": map[string]any{
 								"coding": []map[string]any{
 									{"system": "http://hl7.org/fhir/us/davinci-pdex/CodeSystem/PDexAdjudicationDiscriminator", "code": "consumedunits"},
-									{"system": "http://terminology.hl7.org/CodeSystem/adjudication", "code": "eligible"},
+									{"system": "http://hl7.org/fhir/us/davinci-pdex/CodeSystem/PDexPayerAdjudicationStatus", "code": "innetwork", "display": "In Network"},
 								},
 							},
 							"value": 1,
@@ -1191,7 +1244,7 @@ func PDexTransactionBundleJSON() ([]byte, error) {
 							"category": map[string]any{
 								"coding": []map[string]any{
 									{"system": "http://hl7.org/fhir/us/davinci-pdex/CodeSystem/PDexAdjudicationDiscriminator", "code": "denialreason"},
-									{"system": "http://terminology.hl7.org/CodeSystem/adjudication", "code": "eligible"},
+									{"system": "http://hl7.org/fhir/us/davinci-pdex/CodeSystem/PDexPayerAdjudicationStatus", "code": "innetwork", "display": "In Network"},
 								},
 							},
 							"reason": map[string]any{
@@ -1264,7 +1317,6 @@ func PDexTransactionBundleJSON() ([]byte, error) {
 			"meta": map[string]any{
 				"profile": []string{
 					"http://hl7.org/fhir/us/davinci-pdex/StructureDefinition/pdex-medicationdispense",
-					"http://hl7.org/fhir/us/core/StructureDefinition/us-core-medicationdispense",
 				},
 			},
 			"status": "completed",
