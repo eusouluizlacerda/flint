@@ -15,9 +15,12 @@ import (
 )
 
 const (
-	crdCoverageInfoExtURL = "http://hl7.org/fhir/us/davinci-crd/StructureDefinition/ext-coverage-information"
-	crdTempCodeSystem     = "http://hl7.org/fhir/us/davinci-crd/CodeSystem/temp"
-	dtrAltExprExtURL      = "http://hl7.org/fhir/us/davinci-dtr/StructureDefinition/alternativeExpression"
+	crdCoverageInfoExtURL       = "http://hl7.org/fhir/us/davinci-crd/StructureDefinition/ext-coverage-information"
+	crdTempCodeSystem           = "http://hl7.org/fhir/us/davinci-crd/CodeSystem/temp"
+	crdCoverageInfoCodeSystem   = "http://hl7.org/fhir/us/davinci-crd/CodeSystem/coverage-information-codes"
+	cdsHooksCardTypeCodeSystem  = "http://terminology.hl7.org/CodeSystem/cdshooks-card-type"
+	crdCoverageDetailCodeSystem = "http://terminology.hl7.org/CodeSystem/crd-coverage-detail"
+	dtrAltExprExtURL            = "http://hl7.org/fhir/us/davinci-dtr/StructureDefinition/alternativeExpression"
 )
 
 var crdServiceCatalog = map[string]struct {
@@ -274,7 +277,7 @@ func collectCRDTargetResources(ctx context.Context, hook, fhirServer, accessToke
 					},
 					"code": map[string]any{
 						"coding": []any{
-							map[string]any{"system": "http://www.ama-assn.org/go/cpt", "code": "70551", "display": "MRI Brain without contrast"},
+							map[string]any{"system": "http://www.ama-assn.org/go/cpt", "code": "70551", "display": "MRI scan of brain without contrast"},
 						},
 					},
 					"subject":    map[string]any{"reference": "Patient/" + patClean},
@@ -370,9 +373,9 @@ func (s *Server) handleCRDServiceInvoke(w http.ResponseWriter, r *http.Request, 
 				"label": "Flint Da Vinci CRD Service",
 				"url":   baseURL,
 				"topic": map[string]any{
-					"system":  crdTempCodeSystem,
-					"code":    "policy-reference",
-					"display": "Coverage Policy Reference",
+					"system":  cdsHooksCardTypeCodeSystem,
+					"code":    "guideline",
+					"display": "Guideline",
 				},
 			},
 			"links": []map[string]any{
@@ -394,9 +397,9 @@ func (s *Server) handleCRDServiceInvoke(w http.ResponseWriter, r *http.Request, 
 				"label": "Flint Da Vinci CRD Service",
 				"url":   baseURL,
 				"topic": map[string]any{
-					"system":  crdTempCodeSystem,
-					"code":    "clinical-instructions",
-					"display": "Clinical Workflow Instructions",
+					"system":  cdsHooksCardTypeCodeSystem,
+					"code":    "clinical-reminder",
+					"display": "Clinical Reminder",
 				},
 			},
 		})
@@ -419,7 +422,7 @@ func (s *Server) handleCRDServiceInvoke(w http.ResponseWriter, r *http.Request, 
 						"url": "reason",
 						"valueCodeableConcept": map[string]any{
 							"coding": []any{
-								map[string]any{"system": crdTempCodeSystem, "code": "technical", "display": "Technical Issue"},
+								map[string]any{"system": crdTempCodeSystem, "code": "technical", "display": "Technical issues"},
 							},
 							"text": "Unable to retrieve coverage eligibility from EHR FHIR endpoint (HTTP 500)",
 						},
@@ -458,7 +461,7 @@ func (s *Server) handleCRDServiceInvoke(w http.ResponseWriter, r *http.Request, 
 					"url": "reason",
 					"valueCodeableConcept": map[string]any{
 						"coding": []any{
-							map[string]any{"system": crdTempCodeSystem, "code": "missing-info", "display": "Missing Information"},
+							map[string]any{"system": crdTempCodeSystem, "code": "auth-out-network", "display": "Authorization needed out-of-network"},
 						},
 						"text": "Rendering performer details required to finalize coverage determination",
 					},
@@ -466,11 +469,19 @@ func (s *Server) handleCRDServiceInvoke(w http.ResponseWriter, r *http.Request, 
 				map[string]any{"url": "questionnaire", "valueCanonical": "http://flint.health/fhir/Questionnaire/dtr-home-oxygen|2.2.0"},
 				map[string]any{"url": "date", "valueDate": today},
 				map[string]any{"url": "coverage-assertion-id", "valueString": assertID},
-				map[string]any{"url": "contact", "valueContactPoint": map[string]any{"system": "url", "value": fhirBase + "/$docs"}},
+				map[string]any{
+					"url": "contact",
+					"valueContactDetail": map[string]any{
+						"name": "Flint Payer Prior Authorization",
+						"telecom": []any{
+							map[string]any{"system": "url", "value": fhirBase + "/$docs"},
+						},
+					},
+				},
 			}
 			if isV221 {
 				subExts = append(subExts,
-					map[string]any{"url": "doc-purpose", "valueCode": "pa"},
+					map[string]any{"url": "doc-purpose", "valueCode": "withorder"},
 					map[string]any{"url": "expiry-date", "valueDate": expiry},
 				)
 			}
@@ -487,30 +498,47 @@ func (s *Server) handleCRDServiceInvoke(w http.ResponseWriter, r *http.Request, 
 				map[string]any{"url": "doc-needed", "valueCode": "clinical"},
 				map[string]any{
 					"url":         "billingCode",
-					"valueCoding": map[string]any{"system": "http://www.ama-assn.org/go/cpt", "code": "99213", "display": "Office outpatient visit"},
+					"valueCoding": map[string]any{"system": "http://www.ama-assn.org/go/cpt", "code": "99213", "display": "Established patient office or other outpatient visit, 20-29 minutes"},
 				},
 				map[string]any{"url": "questionnaire", "valueCanonical": "http://flint.health/fhir/Questionnaire/dtr-home-oxygen|2.2.0"},
 				map[string]any{"url": "date", "valueDate": today},
 				map[string]any{"url": "coverage-assertion-id", "valueString": assertID},
-				map[string]any{"url": "contact", "valueContactPoint": map[string]any{"system": "url", "value": fhirBase + "/$docs"}},
+				map[string]any{
+					"url": "contact",
+					"valueContactDetail": map[string]any{
+						"name": "Flint Payer Prior Authorization",
+						"telecom": []any{
+							map[string]any{"system": "url", "value": fhirBase + "/$docs"},
+						},
+					},
+				},
 			}
 			if isV221 {
 				subExts = append(subExts,
-					map[string]any{"url": "doc-purpose", "valueCode": "pa"},
+					map[string]any{"url": "doc-purpose", "valueCode": "withclaim"},
+					map[string]any{
+						"url": "reason",
+						"valueCodeableConcept": map[string]any{
+							"coding": []any{
+								map[string]any{"system": crdTempCodeSystem, "code": "gold-card", "display": "Gold card"},
+							},
+							"text": "Prior authorization satisfied under payer gold-card policy",
+						},
+					},
 					map[string]any{"url": "dependency", "valueReference": map[string]any{"reference": "ServiceRequest/prereq-eval-1"}},
 					map[string]any{
 						"url": "detail",
 						"extension": []any{
-							map[string]any{"url": "category", "valueCode": "copay"},
+							map[string]any{"url": "category", "valueCode": "cat-decisional"},
 							map[string]any{
 								"url": "code",
 								"valueCodeableConcept": map[string]any{
 									"coding": []any{
-										map[string]any{"system": crdTempCodeSystem, "code": "copay-amount", "display": "Standard Copay"},
+										map[string]any{"system": crdCoverageDetailCodeSystem, "code": "in-network-copay", "display": "Copay for in-network"},
 									},
 								},
 							},
-							map[string]any{"url": "value", "valueMoney": map[string]any{"value": 25.0, "currency": "USD"}},
+							map[string]any{"url": "value", "valueQuantity": map[string]any{"value": 25.0, "unit": "USD"}},
 							map[string]any{"url": "qualification", "valueString": "In-network specialist outpatient benefit"},
 						},
 					},
@@ -556,12 +584,15 @@ func (s *Server) handleCRDServiceInvoke(w http.ResponseWriter, r *http.Request, 
 		}
 	}
 
+	respBody := map[string]any{
+		"cards": cards,
+	}
+	if len(systemActions) > 0 {
+		respBody["systemActions"] = systemActions
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"cards":         cards,
-		"systemActions": systemActions,
-	})
+	_ = json.NewEncoder(w).Encode(respBody)
 }
 
 // =============================================================================
@@ -755,11 +786,9 @@ func buildDTRBaseRootExtensions(fhirBase, libCanon string, includePopAndVar bool
 		},
 		map[string]any{
 			"url": "http://hl7.org/fhir/us/davinci-dtr/StructureDefinition/estimated-completion-time",
-			"valueDuration": map[string]any{
-				"value":  5,
-				"unit":   "minutes",
-				"system": "http://unitsofmeasure.org",
-				"code":   "min",
+			"extension": []any{
+				map[string]any{"url": "totalTime", "valueCode": "under-5min"},
+				map[string]any{"url": "clinicalTime", "valueCode": "under-3min"},
 			},
 		},
 		map[string]any{
@@ -839,13 +868,23 @@ func buildDTRStandardQuestionnaireItems(fhirBase, ver string) []any {
 				map[string]any{
 					"url": "http://hl7.org/fhir/StructureDefinition/questionnaire-itemControl",
 					"valueCodeableConcept": map[string]any{
-						"coding": []any{map[string]any{"system": "http://hl7.org/fhir/questionnaire-item-control", "code": "page"}},
+						"coding": []any{map[string]any{"system": "http://hl7.org/fhir/questionnaire-item-control", "code": "gtable"}},
 					},
 				},
-				map[string]any{"url": "http://hl7.org/fhir/StructureDefinition/questionnaire-supportHyperlink", "valueUri": fhirBase + "/$docs"},
+				map[string]any{
+					"url": "http://hl7.org/fhir/StructureDefinition/questionnaire-supportHyperlink",
+					"extension": []any{
+						map[string]any{"url": "label", "valueString": "Flint DTR Documentation"},
+						map[string]any{"url": "link", "valueUri": fhirBase + "/$docs"},
+					},
+				},
 				map[string]any{
 					"url": "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-contextExpression",
 					"extension": []any{
+						map[string]any{
+							"url":         "label",
+							"valueString": "Candidate Orders",
+						},
 						map[string]any{
 							"url":             "expression",
 							"valueExpression": buildCQLTextExpressionWithELM("\"DTRLogic\".\"CandidateOrders\""),
@@ -944,9 +983,11 @@ func buildDTRStandardQuestionnaireItems(fhirBase, ver string) []any {
 							"valueCoding": map[string]any{
 								"system":  "http://snomed.info/sct",
 								"code":    "336623009",
-								"display": "Nasal cannula",
-								"extension": []any{
-									map[string]any{"url": "http://hl7.org/fhir/StructureDefinition/rendering-xhtml", "valueString": "<span>Nasal cannula</span>"},
+								"display": "Oxygen nasal cannula",
+								"_display": map[string]any{
+									"extension": []any{
+										map[string]any{"url": "http://hl7.org/fhir/StructureDefinition/rendering-xhtml", "valueString": "<span>Oxygen nasal cannula</span>"},
+									},
 								},
 							},
 						},
@@ -965,11 +1006,41 @@ func buildDTRStandardQuestionnaireItems(fhirBase, ver string) []any {
 						map[string]any{"url": "http://hl7.org/fhir/StructureDefinition/questionnaire-referenceProfile", "valueCanonical": "http://hl7.org/fhir/us/core/StructureDefinition/us-core-practitioner|6.1.0"},
 						map[string]any{"url": "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-lookupQuestionnaire", "valueCanonical": lookupQCanon},
 					},
-					"answerOption": []any{
-						map[string]any{"valueReference": map[string]any{"reference": "Practitioner/prac-alice-001", "display": "Dr. Gregory House"}},
-					},
 					"initial": []any{
 						map[string]any{"valueReference": map[string]any{"reference": "Practitioner/prac-alice-001", "display": "Dr. Gregory House"}},
+					},
+				},
+				map[string]any{
+					"linkId":   "q-preferred-provider",
+					"prefix":   "1.6a",
+					"text":     "Preferred Ordering Practitioner Option",
+					"type":     "choice",
+					"required": false,
+					"repeats":  false,
+					"readOnly": false,
+					"answerOption": []any{
+						map[string]any{
+							"valueReference": map[string]any{"reference": "Practitioner/prac-alice-001", "display": "Dr. Gregory House"},
+						},
+					},
+				},
+				map[string]any{
+					"linkId":   "q-oxygen-delivery-note",
+					"prefix":   "1.6b",
+					"text":     "Formatted Delivery Option",
+					"type":     "choice",
+					"required": false,
+					"repeats":  false,
+					"readOnly": false,
+					"answerOption": []any{
+						map[string]any{
+							"valueString": "Standard nasal cannula",
+							"_valueString": map[string]any{
+								"extension": []any{
+									map[string]any{"url": "http://hl7.org/fhir/StructureDefinition/rendering-xhtml", "valueString": "<span>Standard nasal cannula</span>"},
+								},
+							},
+						},
 					},
 				},
 				map[string]any{
@@ -1019,6 +1090,10 @@ func buildDTRAdaptiveStepItem(linkID, prefix, text string, withEnableWhen bool) 
 			map[string]any{
 				"url": "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-contextExpression",
 				"extension": []any{
+					map[string]any{
+						"url":         "label",
+						"valueString": "Candidate Orders",
+					},
 					map[string]any{
 						"url":             "expression",
 						"valueExpression": buildCQLTextExpressionWithELM("\"DTRLogic\".\"CandidateOrders\""),
@@ -1188,7 +1263,7 @@ func (s *Server) handleDTRQuestionnairePackageOp(w http.ResponseWriter, r *http.
 				"url": "http://hl7.org/fhir/us/davinci-dtr/StructureDefinition/intendedUse",
 				"valueCodeableConcept": map[string]any{
 					"coding": []any{
-						map[string]any{"system": crdTempCodeSystem, "code": "pa", "display": "Prior Authorization"},
+						map[string]any{"system": crdCoverageInfoCodeSystem, "code": "withpa", "display": "Include in prior authorization"},
 					},
 				},
 			},
@@ -1220,19 +1295,10 @@ func (s *Server) handleDTRQuestionnairePackageOp(w http.ResponseWriter, r *http.
 			"effectivePeriod": map[string]any{"start": "2024-01-01", "end": "2030-12-31"},
 			"item":            buildDTRStandardQuestionnaireItems(fhirBase, ver),
 		}
-		safeXHTML := `<div xmlns="http://www.w3.org/1999/xhtml"><p>Home Oxygen Therapy Clinical Coverage Guidelines</p></div>`
 		stdQR := map[string]any{
-			"resourceType": "QuestionnaireResponse",
-			"id":           "dtr-qr-std-" + uuid.NewString()[:8],
-			"meta":         map[string]any{"profile": []any{"http://hl7.org/fhir/us/davinci-dtr/StructureDefinition/dtr-questionnaireresponse"}},
-			"contained": []any{
-				map[string]any{
-					"resourceType": "Binary",
-					"id":           "dtr-qr-binary-1",
-					"contentType":  "application/xhtml+xml",
-					"data":         base64.StdEncoding.EncodeToString([]byte(safeXHTML)),
-				},
-			},
+			"resourceType":  "QuestionnaireResponse",
+			"id":            "dtr-qr-std-" + uuid.NewString()[:8],
+			"meta":          map[string]any{"profile": []any{"http://hl7.org/fhir/us/davinci-dtr/StructureDefinition/dtr-questionnaireresponse"}},
 			"extension":     makeQRExts(),
 			"questionnaire": stdURL + "|" + ver,
 			"status":        "in-progress",
@@ -1244,11 +1310,19 @@ func (s *Server) handleDTRQuestionnairePackageOp(w http.ResponseWriter, r *http.
 					"text":   "Home Oxygen Therapy Clinical Documentation",
 					"item": []any{
 						map[string]any{
-							"linkId": "q-clinical-guide",
-							"text":   "Embedded Home Oxygen Clinical Coverage Guide",
+							"linkId": "q-patient-name",
+							"text":   "Patient Full Name",
 							"answer": []any{
 								map[string]any{
-									"valueReference": map[string]any{"reference": "#dtr-qr-binary-1"},
+									"extension": []any{
+										map[string]any{
+											"url": "http://hl7.org/fhir/us/davinci-dtr/StructureDefinition/information-origin",
+											"extension": []any{
+												map[string]any{"url": "source", "valueCode": "auto-server"},
+											},
+										},
+									},
+									"valueString": "Alice Marie Wonderland",
 								},
 							},
 						},
@@ -1552,7 +1626,48 @@ func (s *Server) handleDTRNextQuestion(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 
+	ensureDTRInformationOrigin(qrMap["item"])
+
 	s.writeOperationResponse(w, r, http.StatusOK, "QuestionnaireResponse", qrMap)
+}
+
+func ensureDTRInformationOrigin(items any) {
+	itemList, ok := items.([]any)
+	if !ok {
+		return
+	}
+	for _, rawItem := range itemList {
+		im, ok := rawItem.(map[string]any)
+		if !ok {
+			continue
+		}
+		if answers, ok := im["answer"].([]any); ok {
+			for _, rawAns := range answers {
+				am, ok := rawAns.(map[string]any)
+				if !ok {
+					continue
+				}
+				extList, _ := am["extension"].([]any)
+				hasOrigin := false
+				for _, rawExt := range extList {
+					if em, ok := rawExt.(map[string]any); ok && em["url"] == "http://hl7.org/fhir/us/davinci-dtr/StructureDefinition/information-origin" {
+						hasOrigin = true
+						break
+					}
+				}
+				if !hasOrigin {
+					am["extension"] = append(extList, map[string]any{
+						"url": "http://hl7.org/fhir/us/davinci-dtr/StructureDefinition/information-origin",
+						"extension": []any{
+							map[string]any{"url": "source", "valueCode": "auto-client"},
+						},
+					})
+				}
+				ensureDTRInformationOrigin(am["item"])
+			}
+		}
+		ensureDTRInformationOrigin(im["item"])
+	}
 }
 
 // handleDTRLogQuestionnaireErrors implements POST /fhir/r4/{tenant}/Questionnaire/$log-questionnaire-errors.

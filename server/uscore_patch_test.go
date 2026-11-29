@@ -246,9 +246,12 @@ func TestRegisterDefaultResourceTypesAndOpenAPISchemas(t *testing.T) {
 
 func openTestPostgres(t *testing.T) *sql.DB {
 	t.Helper()
-	dsn := os.Getenv("FLINT_TEST_POSTGRES_DSN")
+	dsn := strings.TrimSpace(os.Getenv("FLINT_TEST_POSTGRES_DSN"))
 	if dsn == "" {
-		dsn = "postgres://flint:flint@localhost:5432/flint?sslmode=disable"
+		if canUseMemPGFallback(t.Name()) {
+			return openMemPostgres(t)
+		}
+		t.Skip("skipping postgres integration test: FLINT_TEST_POSTGRES_DSN not set")
 	}
 	db, err := sql.Open("postgres", dsn)
 	if err != nil {
@@ -2952,17 +2955,17 @@ func TestCustomSearchParamReindexPlanDefApplyAndEverythingDatesWave14(t *testing
 		t.Fatalf("GET /Patient/pat-w14-1/$everything?start=2026-03-01&end=2026-03-31 got %d: %s", patEvMarRec.Code, patEvMarRec.Body.String())
 	}
 	patEvMarBody := patEvMarRec.Body.String()
-	if !strings.Contains(patEvMarBody, `"Patient/pat-w14-1"`) || !strings.Contains(patEvMarBody, `"Observation/obs-w14-mar"`) || !strings.Contains(patEvMarBody, `"Condition/cond-w14-htn"`) {
+	if !strings.Contains(patEvMarBody, `/Patient/pat-w14-1"`) || !strings.Contains(patEvMarBody, `/Observation/obs-w14-mar"`) || !strings.Contains(patEvMarBody, `/Condition/cond-w14-htn"`) {
 		t.Errorf("expected March $everything window to include Patient/pat-w14-1, obs-w14-mar, and cond-w14-htn, got %s", patEvMarBody)
 	}
-	if strings.Contains(patEvMarBody, `"Observation/obs-w14-jan"`) {
+	if strings.Contains(patEvMarBody, `/Observation/obs-w14-jan"`) {
 		t.Errorf("expected March $everything window to exclude January obs-w14-jan, got %s", patEvMarBody)
 	}
 
 	encEvJanReq := httptest.NewRequest(http.MethodGet, "/fhir/r4/"+tenant+"/Encounter/enc-w14-1/$everything?start=2026-01-01&end=2026-01-31", nil)
 	encEvJanRec := httptest.NewRecorder()
 	pgH.ServeHTTP(encEvJanRec, encEvJanReq)
-	if encEvJanRec.Code != http.StatusOK || !strings.Contains(encEvJanRec.Body.String(), `"Observation/obs-w14-jan"`) || strings.Contains(encEvJanRec.Body.String(), `"Observation/obs-w14-mar"`) {
+	if encEvJanRec.Code != http.StatusOK || !strings.Contains(encEvJanRec.Body.String(), `/Observation/obs-w14-jan"`) || strings.Contains(encEvJanRec.Body.String(), `/Observation/obs-w14-mar"`) {
 		t.Errorf("expected January Encounter/$everything window to include obs-w14-jan and exclude obs-w14-mar, got %d: %s", encEvJanRec.Code, encEvJanRec.Body.String())
 	}
 
@@ -4444,8 +4447,8 @@ func TestCDexSubmitAttachmentLibraryEvaluateAndEncounterEverythingWave23(t *test
 	encEvRec := httptest.NewRecorder()
 	pgH.ServeHTTP(encEvRec, encEvReq)
 	if encEvRec.Code != http.StatusOK ||
-		!strings.Contains(encEvRec.Body.String(), `"Encounter/enc-w23-1"`) ||
-		!strings.Contains(encEvRec.Body.String(), `"Observation/obs-w23-1"`) {
+		!strings.Contains(encEvRec.Body.String(), `/Encounter/enc-w23-1"`) ||
+		!strings.Contains(encEvRec.Body.String(), `/Observation/obs-w23-1"`) {
 		t.Fatalf("GET /Encounter/$everything?id=enc-w23-1 expected Bundle with Encounter/enc-w23-1 and Observation/obs-w23-1, got %d: %s", encEvRec.Code, encEvRec.Body.String())
 	}
 }

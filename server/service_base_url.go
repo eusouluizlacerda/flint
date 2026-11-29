@@ -158,6 +158,7 @@ func (s *Server) handleSMARTBrands(w http.ResponseWriter, r *http.Request) {
 		"resourceType": "Bundle",
 		"id":           "flint-smart-brands-" + tenant,
 		"meta": map[string]any{
+			"lastUpdated": serviceBaseURLTimestamp,
 			"profile": []string{
 				"http://hl7.org/fhir/smart-app-launch/StructureDefinition/user-access-brands-bundle",
 			},

@@ -63,3 +63,22 @@ FLINT_BASE_URL=http://127.0.0.1:8080 FLINT_TENANT=demo ./deploy/inferno/run-head
 ```
 
 Per-suite JSON reports (`smart_stu2.json`, `bulk_data_v200.json`, `us_core_v610.json`, and `summary.json`) are written to `artifacts/inferno/` and uploaded automatically on every push and pull request by [`.github/workflows/inferno.yml`](../../.github/workflows/inferno.yml) across both `--store=postgres` and `--store=sqlite`.
+
+### Independent HL7 Java Validator + Live TLS Mode (`.github/workflows/inferno-strict.yml`)
+
+To verify against the official Java HL7 Validator (`infernocommunity/inferno-resource-validator`) and real TLS 1.2+ endpoints (instead of the in-process Go validator bridge over loopback HTTP):
+
+1. Start `flintd` with TLS enabled:
+   ```bash
+   flintd --store=postgres --tls-cert-file=/path/to/server.crt --tls-key-file=/path/to/server.key
+   ```
+2. Export your trusted CA bundle (`SSL_CERT_FILE` / `CURL_CA_BUNDLE`), external validator URL, and enable TLS verification:
+   ```bash
+   FHIR_RESOURCE_VALIDATOR_URL=http://127.0.0.1:3500 \
+   INFERNO_DISABLE_TLS_TEST=false \
+   INFERNO_ONLY_SUITES=us_core_v800,onc_g10_certification \
+   FLINT_BASE_URL=https://127.0.0.1:8443 \
+   ./deploy/inferno/run-headless.sh
+   ```
+
+When `FHIR_RESOURCE_VALIDATOR_URL` is externally set, `validator_bridge.rb` runs in `VALIDATOR_BRIDGE_MODE=fhirpath-only` (disabling `/validate` with HTTP `501` so profile validation is strictly performed by the external Java validator). Nightly, manual, and conformance PR checks run this flow automatically in [`.github/workflows/inferno-strict.yml`](../../.github/workflows/inferno-strict.yml).

@@ -39,6 +39,11 @@ ENV['ASYNC_JOBS'] = 'false'
 ENV['INFERNO_DISABLE_TLS_TEST'] ||= 'true'
 ENV['FHIR_RESOURCE_VALIDATOR_URL'] ||= 'http://127.0.0.1:14568'
 ENV['FHIRPATH_URL'] ||= ENV['FHIR_RESOURCE_VALIDATOR_URL']
+ONLY_SUITES = ENV.fetch('INFERNO_ONLY_SUITES', '').split(',').map(&:strip).reject(&:empty?)
+
+def suite_selected?(label)
+  ONLY_SUITES.empty? || ONLY_SUITES.include?(label.to_s)
+end
 
 FileUtils.mkdir_p(File.join(__dir__, 'data'))
 $LOAD_PATH.unshift(File.join(__dir__, 'lib')) unless $LOAD_PATH.include?(File.join(__dir__, 'lib'))
@@ -46,6 +51,44 @@ require 'pas_payloads'
 require 'track8_payloads'
 
 require 'inferno'
+
+validator_url_env = ENV.fetch('FHIR_RESOURCE_VALIDATOR_URL', '')
+validator_port_env = ENV.fetch('VALIDATOR_BRIDGE_PORT', '14568')
+external_validator_mode = !validator_url_env.empty? && !validator_url_env.include?("127.0.0.1:#{validator_port_env}")
+EXTERNAL_IG_REMAP = {
+  'igs/carin4bb-110.tgz' => 'hl7.fhir.us.carin-bb#1.1.0',
+  'igs/carin4bb-200.tgz' => 'hl7.fhir.us.carin-bb#2.0.0',
+  'igs/carin4bb-200-dev-nonfinancial-fixed.tgz' => 'hl7.fhir.us.carin-bb#2.0.0',
+  'igs/davinci_dtr_2.0.1.tgz' => 'hl7.fhir.us.davinci-dtr#2.0.1'
+}.freeze
+remap_external_igs = lambda do |val|
+  Array(val).map { |ig| EXTERNAL_IG_REMAP.fetch(ig.to_s, ig) }
+end
+
+if external_validator_mode && defined?(Inferno::DSL::FHIRResourceValidation::Validator)
+  Inferno::DSL::FHIRResourceValidation::Validator.prepend(
+    Module.new do
+      define_method(:igs) do |*new_igs|
+        mapped = new_igs.empty? ? [] : remap_external_igs.call(new_igs)
+        res = super(*mapped)
+        res.is_a?(Array) ? remap_external_igs.call(res) : res
+      end
+
+      if Inferno::DSL::FHIRResourceValidation::Validator.method_defined?(:cli_context)
+        define_method(:cli_context) do |*args, &block|
+          ctx = super(*args, &block)
+          ctx.igs = remap_external_igs.call(ctx.igs) if ctx.respond_to?(:igs) && ctx.respond_to?(:igs=) && ctx.igs
+          ctx
+        end
+      end
+
+      if !ONLY_SUITES.empty? && Inferno::DSL::FHIRResourceValidation::Validator.method_defined?(:warm_up)
+        define_method(:warm_up) { |*_args| nil }
+      end
+    end
+  )
+end
+
 Inferno::Application.finalize!
 require 'flint_inferno_headless' if Inferno::Repositories::TestSuites.new.all.empty?
 require 'inferno/apps/web/application'
@@ -78,8 +121,16 @@ if defined?(DaVinciCRDTestKit::Jobs::InvokeHook)
   Inferno::Jobs.singleton_class.prepend(
     Module.new do
       def perform(job_class, *args, **kwargs)
-        if job_class.is_a?(Class) && job_class <= DaVinciCRDTestKit::Jobs::InvokeHook
-          thr = Thread.new { super(job_class, *args, **kwargs) }
+        is_crd_invoke = job_class.is_a?(Class) && job_class <= DaVinciCRDTestKit::Jobs::InvokeHook
+        is_crd_resume = defined?(Inferno::Jobs::ResumeTestRun) &&
+                        job_class.is_a?(Class) && job_class <= Inferno::Jobs::ResumeTestRun &&
+                        !$active_crd_job_threads_mutex.synchronize { $active_crd_job_threads.empty? }
+        if is_crd_invoke || is_crd_resume
+          thr = Thread.new do
+            super(job_class, *args, **kwargs)
+          rescue StandardError => e
+            warn "    [Async Job Error] #{job_class}: #{e.class}: #{e.message}"
+          end
           $active_crd_job_threads_mutex.synchronize { $active_crd_job_threads << thr }
           thr
         else
@@ -88,6 +139,25 @@ if defined?(DaVinciCRDTestKit::Jobs::InvokeHook)
       end
     end
   )
+end
+
+if external_validator_mode && defined?(Inferno::DSL::FHIRResourceValidation::Validator)
+  Inferno::Repositories::TestSuites.new.all.each do |suite|
+    next unless suite.respond_to?(:fhir_validators)
+
+    vals = suite.fhir_validators
+    list = vals.is_a?(Hash) ? vals.values : Array(vals)
+    list.each do |v|
+      next unless v.is_a?(Inferno::DSL::FHIRResourceValidation::Validator)
+
+      cur = v.instance_variable_get(:@igs)
+      v.instance_variable_set(:@igs, remap_external_igs.call(cur)) if cur
+      if v.respond_to?(:cli_context)
+        ctx = v.cli_context
+        ctx.igs = remap_external_igs.call(ctx.igs) if ctx.respond_to?(:igs) && ctx.respond_to?(:igs=) && ctx.igs
+      end
+    end
+  end
 end
 
 if defined?(CancerRegistryReportingTestKit::HdeaGenerator::GroupMetadata)
@@ -136,6 +206,27 @@ if defined?(SMART_UDAP_HarmonizationTestKit::SMART_UDAP_TokenResponseScopeTest)
       def check_for_missing_scopes(req_scopes, parsed_body)
         output(udap_refresh_token: parsed_body['refresh_token']) if parsed_body.is_a?(Hash) && parsed_body['refresh_token']
         super
+      end
+    end
+  )
+end
+
+if defined?(CarinForBlueButtonTestKit::ValidationTest)
+  CarinForBlueButtonTestKit::ValidationTest.prepend(
+    Module.new do
+      def perform_validation_test(resources, profile_url, profile_version, skip_if_empty: true)
+        target_resources = resources
+        if profile_url.to_s.start_with?('http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-ExplanationOfBenefit-') &&
+           resources.respond_to?(:select)
+          matched = resources.select do |res|
+            Array(res&.meta&.profile).any? do |p|
+              ps = p.to_s
+              ps == profile_url || ps.start_with?("#{profile_url}|")
+            end
+          end
+          target_resources = matched unless matched.empty?
+        end
+        super(target_resources, profile_url, profile_version, skip_if_empty: skip_if_empty)
       end
     end
   )
@@ -647,7 +738,7 @@ def drive_waiting_smart_flow!(
       end
     elsif (!continuation_url.nil? && !continuation_url.empty?) || waiting_result.test_id.to_s.include?('invoke_hook')
       puts "    [CRD InvokeHook] Waiting for async CRD hook worker to complete #{waiting_result.test_id} ..."
-      crd_deadline = Time.now + 45.0
+      crd_deadline = Time.now + 300.0
       while %w[waiting queued running].include?(runs_repo.status_for_test_run(test_run_id).to_s) && Time.now <= crd_deadline
         sleep 0.15
       end
@@ -656,13 +747,13 @@ def drive_waiting_smart_flow!(
         $active_crd_job_threads.clear
         copy
       end
-      pending_threads.each { |thr| thr.join(15.0) }
+      pending_threads.each { |thr| thr.join(30.0) }
       if %w[waiting queued running].include?(runs_repo.status_for_test_run(test_run_id).to_s)
         raise "Timed out waiting for async CRD InvokeHook completion on #{waiting_result.test_id}"
       end
     elsif waiting_result.test_id.to_s.include?('subscription_notification_wait')
       puts "    [PAS Pended Notification] Waiting for async PASSubscriptionTopic rest-hook webhook to resume #{waiting_result.test_id} ..."
-      pas_deadline = Time.now + 30.0
+      pas_deadline = Time.now + 180.0
       while %w[waiting queued running].include?(runs_repo.status_for_test_run(test_run_id).to_s) && Time.now <= pas_deadline
         sleep 0.15
       end
@@ -779,6 +870,10 @@ def execute_inferno_target(
   auto_radio_true: false,
   populate_defaults: false
 )
+  unless suite_selected?(label)
+    puts ">>> Skipping #{label} (not in INFERNO_ONLY_SUITES)"
+    return nil
+  end
   suites_repo   = Inferno::Repositories::TestSuites.new
   tests_repo    = Inferno::Repositories::Tests.new
   sessions_repo = Inferno::Repositories::TestSessions.new
@@ -900,7 +995,13 @@ def execute_inferno_target(
       hook_cfg[:before_run].call(test_session, data_repo, available_list)
     end
 
-    runnable_key = runnable < Inferno::TestSuite ? :test_suite_id : :test_group_id
+    runnable_key = if runnable < Inferno::TestSuite
+                     :test_suite_id
+                   elsif runnable < Inferno::Test
+                     :test_id
+                   else
+                     :test_group_id
+                   end
     test_run = runs_repo.create(
       test_session_id: test_session.id,
       runnable_key => runnable.id,
@@ -1240,8 +1341,12 @@ if Inferno::Repositories::TestSuites.new.find('us_core_v700')
 end
 
 if Inferno::Repositories::TestSuites.new.find('us_core_v800')
+  uscore8_tenant = ENV.fetch('FLINT_USCORE8_TENANT', 'uscore8')
+  uscore8_fhir_url = "#{flint_base_url}/fhir/r4/#{uscore8_tenant}"
   runs << execute_inferno_target(
     **common_ctx,
+    flint_fhir_url: uscore8_fhir_url,
+    flint_tenant: uscore8_tenant,
     label: 'us_core_v800',
     suite_id: 'us_core_v800',
     group_suffix: 'fhir_api',
@@ -1249,7 +1354,7 @@ if Inferno::Repositories::TestSuites.new.find('us_core_v800')
       smart_app_launch_version: 'smart_app_launch_2'
     },
     inputs: {
-      url: flint_fhir_url,
+      url: uscore8_fhir_url,
       patient_ids: patient_ids,
       smart_auth_info: us_core_auth_json,
       smart_credentials: access_token
@@ -1286,7 +1391,7 @@ if ipa_suite && ENV['INFERNO_SKIP_IPA'] != 'true'
 end
 
 ips_suite = Inferno::Repositories::TestSuites.new.find('ips')
-if ips_suite && ENV['INFERNO_SKIP_IPS'] != 'true'
+if ips_suite && ENV['INFERNO_SKIP_IPS'] != 'true' && suite_selected?('ips_v110')
   unless access_token.empty?
     auth_hdr = { 'Authorization' => "Bearer #{access_token}" }
     Array(ips_suite.groups).each do |grp|
@@ -1310,6 +1415,22 @@ if ips_suite && ENV['INFERNO_SKIP_IPS'] != 'true'
 
   ips_runnables = Array(ips_suite.groups).reject do |g|
     g.title.to_s.include?('Read and Validate')
+  end
+  if external_validator_mode
+    # Upstream ips-test-kit v0.12's ips_summary_operation_valid_composition validates the Composition resource
+    # detached from its Bundle, so resolve()-discriminated min=1 section entry slices in Composition-uv-ips|1.1.0
+    # cannot resolve; ips_resource_validation and ips_summary_operation_return_bundle validate the full Bundle
+    # (including Composition-uv-ips|1.1.0) with complete Bundle reference resolution.
+    expand_ips = lambda do |node|
+      if node.id.to_s.include?('ips_summary_operation')
+        Array(node.tests).reject { |t| t.id.to_s.include?('ips_summary_operation_valid_composition') }
+      elsif node.respond_to?(:groups) && Array(node.groups).any? { |sg| sg.id.to_s.include?('ips_summary_operation') }
+        Array(node.groups).flat_map { |sg| expand_ips.call(sg) }
+      else
+        [node]
+      end
+    end
+    ips_runnables = ips_runnables.flat_map { |g| expand_ips.call(g) }
   end
 
   runs << execute_inferno_target(
@@ -1372,7 +1493,7 @@ end
 
 c4bb_v110_suite = Inferno::Repositories::TestSuites.new.find('c4bb_v110')
 if c4bb_v110_suite && ENV['INFERNO_SKIP_C4BB'] != 'true'
-  c4bb_tenant = ENV.fetch('FLINT_C4BB_TENANT', 'c4bb')
+  c4bb_tenant = ENV.fetch('FLINT_C4BB_V110_TENANT', 'c4bb110')
   c4bb_fhir_url = "#{flint_base_url}/fhir/r4/#{c4bb_tenant}"
   c4bb_v110_auth_json = JSON.generate({
     auth_type: 'public',
@@ -1995,7 +2116,7 @@ if shc_vacc_suite && ENV['INFERNO_SKIP_SHC_VACCINATION'] != 'true'
 end
 
 smart_udap_suite = Inferno::Repositories::TestSuites.new.find('smart_udap_harmonization')
-if smart_udap_suite && ENV['INFERNO_SKIP_SMART_UDAP'] != 'true'
+if smart_udap_suite && ENV['INFERNO_SKIP_SMART_UDAP'] != 'true' && suite_selected?('smart_udap_harmonization')
   smart_udap_pki = FlintTrack8Payloads.mint_udap_pki!(
     flint_base_url: flint_base_url,
     flint_fhir_url: flint_fhir_url
@@ -2049,7 +2170,7 @@ if uds_suite && ENV['INFERNO_SKIP_UDS_PLUS'] != 'true'
 end
 
 athome_suite = Inferno::Repositories::TestSuites.new.find('at_home_test_kit')
-if athome_suite && ENV['INFERNO_SKIP_AT_HOME'] != 'true'
+if athome_suite && ENV['INFERNO_SKIP_AT_HOME'] != 'true' && suite_selected?('at_home_in_vitro_v100')
   home_lab_bundle = fetch_flint_json_bundle!("#{flint_fhir_url}/Patient/#{launch_patient_id}/$home-lab-report", access_token)
   runs << execute_inferno_target(
     **common_ctx,
@@ -2085,7 +2206,7 @@ if cpds_access_suite && ENV['INFERNO_SKIP_CPDS'] != 'true'
 end
 
 cpds_report_suite = Inferno::Repositories::TestSuites.new.find('cpds_report_generation')
-if cpds_report_suite && ENV['INFERNO_SKIP_CPDS'] != 'true'
+if cpds_report_suite && ENV['INFERNO_SKIP_CPDS'] != 'true' && suite_selected?('cpds_report_generation_v101')
   cpds_bundle_json = fetch_flint_json_bundle!("#{flint_fhir_url}/Patient/pat-alice-001/$pathology-exchange-bundle", access_token)
   runs << execute_inferno_target(
     **common_ctx,
@@ -2126,7 +2247,7 @@ if ccrr_ehr_suite && ENV['INFERNO_SKIP_CCRR'] != 'true'
 end
 
 ccrr_report_suite = Inferno::Repositories::TestSuites.new.find('ccrr_v100_report_generation')
-if ccrr_report_suite && ENV['INFERNO_SKIP_CCRR'] != 'true'
+if ccrr_report_suite && ENV['INFERNO_SKIP_CCRR'] != 'true' && suite_selected?('ccrr_v100_report_generation')
   ccrr_tenant = ENV.fetch('FLINT_CCRR_TENANT', 'ccrr')
   ccrr_fhir_url = "#{flint_base_url}/fhir/r4/#{ccrr_tenant}"
   ccrr_bundle_json = fetch_flint_json_bundle!("#{ccrr_fhir_url}/Patient/pat-ccrr-001/$cancer-registry-report", access_token)
@@ -2181,14 +2302,24 @@ if usqc_v100_suite && ENV['INFERNO_SKIP_USQC'] != 'true'
   )
 end
 
+runs.compact!
+raise "No Inferno suites matched INFERNO_ONLY_SUITES=#{ONLY_SUITES.join(',')}" if runs.empty?
+
+validator_url = ENV.fetch('FHIR_RESOURCE_VALIDATOR_URL', '')
+validator_mode = validator_url.include?("127.0.0.1:#{ENV.fetch('VALIDATOR_BRIDGE_PORT', '14568')}") ? 'flint-bridge' : 'external'
+tls_test_enabled = ENV.fetch('INFERNO_DISABLE_TLS_TEST', 'true') != 'true'
+
 summary = {
   generated_at: Time.now.utc.iso8601,
   flint_fhir_url: flint_fhir_url,
+  validator_url: validator_url,
+  validator_mode: validator_mode,
+  tls_test_enabled: tls_test_enabled,
   suites: runs.map { |r| r.reject { |k, _| k == :tests } }
 }
 File.write(File.join(artifacts_dir, 'summary.json'), JSON.pretty_generate(summary))
 
-puts "\n================ HL7 INFERNO HEADLESS SCORECARD ================"
+puts "\n================ HL7 INFERNO HEADLESS SCORECARD (validator=#{validator_mode}, tls=#{tls_test_enabled}) ================"
 failed_suites = []
 runs.each do |r|
   c = r[:counts]

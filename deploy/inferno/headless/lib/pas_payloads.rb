@@ -25,7 +25,7 @@ module FlintTrack7Payloads
         ],
         patient: { reference: "Patient/#{pat_id}" },
         performer: [{ reference: "Patient/#{pat_id}" }],
-        sourceReference: { reference: 'http://example.org/DocumentReference/pdex-consent-1' },
+        sourceReference: { reference: 'https://flint-fhir.io/DocumentReference/pdex-consent-1' },
         policy: [
           { uri: 'http://hl7.org/fhir/us/davinci-hrex/StructureDefinition-hrex-consent.html#regular' }
         ],
@@ -55,7 +55,7 @@ module FlintTrack7Payloads
       meta: {
         profile: ['http://hl7.org/fhir/us/davinci-hrex/StructureDefinition/hrex-coverage']
       },
-      identifier: [{ system: 'http://newpayer.example.org/coverage', value: 'NEW-COV-001' }],
+      identifier: [{ system: 'https://flint-fhir.io/identifiers/coverage', value: 'NEW-COV-001' }],
       status: 'active',
       subscriberId: 'NEW-SUB-001',
       beneficiary: { reference: 'Patient/1' },
@@ -87,7 +87,7 @@ module FlintTrack7Payloads
             identifier: [
               {
                 type: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/v2-0203', code: 'MB' }] },
-                system: 'http://hospital.example.org/mrn',
+                system: 'https://flint-fhir.io/identifiers/mrn',
                 value: 'MRN-1001'
               }
             ],
@@ -102,7 +102,7 @@ module FlintTrack7Payloads
             resourceType: 'Coverage',
             id: 'cov-match-1',
             meta: { profile: ['http://hl7.org/fhir/us/davinci-hrex/StructureDefinition/hrex-coverage'] },
-            identifier: [{ system: 'http://flint-health.example.org/memberid', value: 'MEM-ALICE-001' }],
+            identifier: [{ system: 'https://flint-fhir.io/identifiers/memberid', value: 'MEM-ALICE-001' }],
             status: 'draft',
             subscriberId: 'SUB-ALICE-001',
             beneficiary: { reference: 'Patient/1' },
@@ -138,7 +138,7 @@ module FlintTrack7Payloads
             identifier: [
               {
                 type: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/v2-0203', code: 'MB' }] },
-                system: 'http://oldpayer.example.org/member',
+                system: 'https://flint-fhir.io/identifiers/oldmember',
                 value: 'NOMATCH-999999'
               }
             ],
@@ -153,7 +153,7 @@ module FlintTrack7Payloads
             resourceType: 'Coverage',
             id: 'cov-nomatch-1',
             meta: { profile: ['http://hl7.org/fhir/us/davinci-hrex/StructureDefinition/hrex-coverage'] },
-            identifier: [{ system: 'http://oldpayer.example.org/coverage', value: 'COV-NOMATCH-999' }],
+            identifier: [{ system: 'https://flint-fhir.io/identifiers/oldcoverage', value: 'COV-NOMATCH-999' }],
             status: 'draft',
             subscriberId: 'SUB-NOMATCH-999999',
             beneficiary: { reference: 'Patient/1' },

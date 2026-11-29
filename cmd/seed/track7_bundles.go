@@ -59,7 +59,7 @@ func c4bbOrgIdentifiers(npi, tin, naic, payerID string) []map[string]any {
 		{
 			"type": map[string]any{
 				"coding": []map[string]any{
-					{"system": "http://hl7.org/fhir/us/carin-bb/CodeSystem/C4BBIdentifierType", "code": "npi"},
+					{"system": "http://terminology.hl7.org/CodeSystem/v2-0203", "code": "NPI"},
 				},
 			},
 			"system": "http://hl7.org/fhir/sid/us-npi",
@@ -99,7 +99,7 @@ func c4bbPracIdentifiers(npi, tin string) []map[string]any {
 		{
 			"type": map[string]any{
 				"coding": []map[string]any{
-					{"system": "http://hl7.org/fhir/us/carin-bb/CodeSystem/C4BBIdentifierType", "code": "npi"},
+					{"system": "http://terminology.hl7.org/CodeSystem/v2-0203", "code": "NPI"},
 				},
 			},
 			"system": "http://hl7.org/fhir/sid/us-npi",
@@ -117,9 +117,27 @@ func c4bbPracIdentifiers(npi, tin string) []map[string]any {
 	}
 }
 
+func c4bbProfile(name string, v200 bool) string {
+	base := "http://hl7.org/fhir/us/carin-bb/StructureDefinition/" + name
+	if v200 {
+		return base + "|2.0.0"
+	}
+	return base
+}
+
 // C4BBTransactionBundleJSON builds an idempotent FHIR R4 transaction Bundle
 // covering all 11 HL7 CARIN IG for Blue Button (C4BB) v2.0.0 profiles and all 5 EOB subtypes.
 func C4BBTransactionBundleJSON() ([]byte, error) {
+	return c4bbTransactionBundleJSON(true)
+}
+
+// C4BB110TransactionBundleJSON builds an idempotent FHIR R4 transaction Bundle
+// tailored for CARIN IG for Blue Button (C4BB) v1.1.0 profiles and Must-Support slices.
+func C4BB110TransactionBundleJSON() ([]byte, error) {
+	return c4bbTransactionBundleJSON(false)
+}
+
+func c4bbTransactionBundleJSON(v200 bool) ([]byte, error) {
 	pnoReason := map[string]any{
 		"coding": []map[string]any{
 			{"system": "http://hl7.org/fhir/us/carin-bb/CodeSystem/C4BBPayerAdjudicationStatus", "code": "innetwork"},
@@ -136,12 +154,118 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 		},
 	}
 
+	relClaimCode := "prior"
+	outpatientCareTeamRole := "performing"
+	if v200 {
+		relClaimCode = "replacedby"
+		outpatientCareTeamRole = "rendering"
+	}
+
+	inpSupportingInfo := []map[string]any{
+		c4bbSupportingInfo(1, "admissionperiod", map[string]any{"timingPeriod": map[string]any{"start": "2026-01-10", "end": "2026-01-14"}}),
+		c4bbSupportingInfo(2, "clmrecvddate", map[string]any{"timingDate": "2026-01-18"}),
+		c4bbSupportingInfo(3, "typeofbill", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "https://www.nubc.org/CodeSystem/TypeOfBill", "code": "0111"}}}}),
+		c4bbSupportingInfo(4, "pointoforigin", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "https://www.nubc.org/CodeSystem/PointOfOrigin", "code": "1"}}}}),
+		c4bbSupportingInfo(5, "admtype", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "https://www.nubc.org/CodeSystem/PriorityTypeOfAdmitOrVisit", "code": "1"}}}}),
+		c4bbSupportingInfo(6, "discharge-status", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "https://www.nubc.org/CodeSystem/PatDischargeStatus", "code": "01"}}}}),
+		c4bbSupportingInfo(7, "drg", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "https://www.cms.gov/Medicare/Medicare-Fee-for-Service-Payment/AcuteInpatientPPS/MS-DRG-Classifications-and-Software", "code": "291"}}}}),
+		c4bbSupportingInfo(8, "medicalrecordnumber", map[string]any{"valueString": "MRN-ALICE-001"}),
+		c4bbSupportingInfo(9, "patientaccountnumber", map[string]any{"valueString": "ACCT-ALICE-001"}),
+	}
+	inpItemAdj := []map[string]any{
+		c4bbAmountAdj("http://terminology.hl7.org/CodeSystem/adjudication", "submitted", 4200.00),
+		c4bbAmountAdj("http://terminology.hl7.org/CodeSystem/adjudication", "benefit", 3800.00),
+		c4bbDiscrimAdj("adjustmentreason", map[string]any{"reason": adjReasonCC}),
+		c4bbDiscrimAdj("allowedunits", map[string]any{"value": 4}),
+	}
+	inpHeaderAdj := []map[string]any{
+		c4bbDiscrimAdj("adjustmentreason", map[string]any{"reason": adjReasonCC}),
+		c4bbDiscrimAdj("billingnetworkstatus", map[string]any{"reason": pnoReason}),
+		c4bbDiscrimAdj("benefitpaymentstatus", map[string]any{"reason": paidReason}),
+	}
+	outSupportingInfo := []map[string]any{
+		c4bbSupportingInfo(1, "clmrecvddate", map[string]any{"timingDate": "2026-02-07"}),
+		c4bbSupportingInfo(2, "typeofbill", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "https://www.nubc.org/CodeSystem/TypeOfBill", "code": "0131"}}}}),
+		c4bbSupportingInfo(3, "pointoforigin", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "https://www.nubc.org/CodeSystem/PointOfOrigin", "code": "1"}}}}),
+		c4bbSupportingInfo(4, "admtype", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "https://www.nubc.org/CodeSystem/PriorityTypeOfAdmitOrVisit", "code": "3"}}}}),
+		c4bbSupportingInfo(5, "discharge-status", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "https://www.nubc.org/CodeSystem/PatDischargeStatus", "code": "01"}}}}),
+		c4bbSupportingInfo(6, "medicalrecordnumber", map[string]any{"valueString": "MRN-ALICE-001"}),
+		c4bbSupportingInfo(7, "patientaccountnumber", map[string]any{"valueString": "ACCT-ALICE-002"}),
+	}
+	outItemAdj := []map[string]any{
+		c4bbAmountAdj("http://terminology.hl7.org/CodeSystem/adjudication", "submitted", 250.00),
+		c4bbAmountAdj("http://terminology.hl7.org/CodeSystem/adjudication", "benefit", 210.00),
+		c4bbDiscrimAdj("adjustmentreason", map[string]any{"reason": adjReasonCC}),
+		c4bbDiscrimAdj("allowedunits", map[string]any{"value": 1}),
+	}
+	outHeaderAdj := []map[string]any{
+		c4bbDiscrimAdj("adjustmentreason", map[string]any{"reason": adjReasonCC}),
+		c4bbDiscrimAdj("billingnetworkstatus", map[string]any{"reason": pnoReason}),
+		c4bbDiscrimAdj("benefitpaymentstatus", map[string]any{"reason": paidReason}),
+	}
+	pharmSupportingInfo := []map[string]any{
+		c4bbSupportingInfo(1, "dayssupply", map[string]any{"valueQuantity": map[string]any{"value": 30}}),
+		c4bbSupportingInfo(2, "dawcode", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/NCPDPDispensedAsWrittenOrProductSelectionCode", "code": "0"}}}}),
+		c4bbSupportingInfo(3, "refillnum", map[string]any{"valueQuantity": map[string]any{"value": 1}}),
+		c4bbSupportingInfo(4, "refillsauthorized", map[string]any{"valueQuantity": map[string]any{"value": 5}}),
+		c4bbSupportingInfo(5, "brandgenericindicator", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/NCPDPBrandGenericIndicator", "code": "G"}}}}),
+		c4bbSupportingInfo(6, "rxorigincode", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/NCPDPPrescriptionOriginCode", "code": "3"}}}}),
+		c4bbSupportingInfo(7, "clmrecvddate", map[string]any{"timingDate": "2026-03-15"}),
+		c4bbSupportingInfo(8, "compoundcode", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/NCPDPCompoundCode", "code": "1"}}}}),
+	}
+	pharmItemAdj := []map[string]any{
+		c4bbAmountAdj("http://terminology.hl7.org/CodeSystem/adjudication", "submitted", 45.00),
+		c4bbAmountAdj("http://hl7.org/fhir/us/carin-bb/CodeSystem/C4BBAdjudication", "drugcost", 40.00),
+		c4bbDiscrimAdj("rejectreason", map[string]any{
+			"reason": map[string]any{
+				"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/NCPDPRejectCode", "code": "70"}},
+			},
+		}),
+	}
+	profSupportingInfo := []map[string]any{
+		c4bbSupportingInfo(1, "clmrecvddate", map[string]any{"timingDate": "2026-04-03"}),
+		c4bbSupportingInfo(2, "servicefacility", map[string]any{"valueReference": map[string]any{"reference": "Location/loc-c4bb-001"}}),
+		c4bbSupportingInfo(3, "medicalrecordnumber", map[string]any{"valueString": "MRN-ALICE-001"}),
+		c4bbSupportingInfo(4, "patientaccountnumber", map[string]any{"valueString": "ACCT-ALICE-005"}),
+		c4bbSupportingInfo(5, "patientweight", map[string]any{"valueQuantity": map[string]any{"value": 150, "unit": "[lb_av]", "system": "http://unitsofmeasure.org", "code": "[lb_av]"}}),
+		c4bbSupportingInfo(6, "ambulancetransportreason", map[string]any{"reason": map[string]any{"system": "https://x12.org/codesystem.x12.org/ambulance-transport-reason-codes", "code": "A"}}),
+		c4bbSupportingInfo(7, "transportationdistance", map[string]any{"valueQuantity": map[string]any{"value": 12, "unit": "[mi_i]", "system": "http://unitsofmeasure.org", "code": "[mi_i]"}}),
+		c4bbSupportingInfo(8, "roudtrippurpose", map[string]any{"valueString": "Specialty cardiology evaluation"}),
+		c4bbSupportingInfo(9, "stretcherpurpose", map[string]any{"valueString": "Cardiac monitoring required"}),
+		c4bbSupportingInfo(10, "pickuplocation", map[string]any{"valueString": "742 Evergreen Terrace, Boston, MA"}),
+		c4bbSupportingInfo(11, "dropofflocation", map[string]any{"valueString": "55 Fruit Street, Boston, MA"}),
+	}
+	profItemAdj := []map[string]any{
+		c4bbAmountAdj("http://terminology.hl7.org/CodeSystem/adjudication", "submitted", 180.00),
+		c4bbDiscrimAdj("adjustmentreason", map[string]any{"reason": adjReasonCC}),
+		c4bbDiscrimAdj("benefitpaymentstatus", map[string]any{"reason": paidReason}),
+		c4bbDiscrimAdj("allowedunits", map[string]any{"value": 1}),
+	}
+	if !v200 {
+		inpSupportingInfo = append(inpSupportingInfo, c4bbSupportingInfo(10, "billingnetworkcontractingstatus", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/carin-bb/CodeSystem/C4BBPayerAdjudicationStatus", "code": "contracted"}}}}))
+		inpItemAdj = append(inpItemAdj, c4bbDiscrimAdj("denialreason", map[string]any{"reason": adjReasonCC}))
+		inpHeaderAdj = append(inpHeaderAdj, c4bbAmountAdj("http://terminology.hl7.org/CodeSystem/adjudication", "submitted", 4200.00), c4bbDiscrimAdj("denialreason", map[string]any{"reason": adjReasonCC}))
+
+		outSupportingInfo = append(outSupportingInfo, c4bbSupportingInfo(8, "billingnetworkcontractingstatus", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/carin-bb/CodeSystem/C4BBPayerAdjudicationStatus", "code": "contracted"}}}}))
+		outItemAdj = append(outItemAdj, c4bbDiscrimAdj("denialreason", map[string]any{"reason": adjReasonCC}))
+		outHeaderAdj = append(outHeaderAdj, c4bbAmountAdj("http://terminology.hl7.org/CodeSystem/adjudication", "submitted", 250.00), c4bbDiscrimAdj("denialreason", map[string]any{"reason": adjReasonCC}))
+
+		pharmSupportingInfo = append(pharmSupportingInfo, c4bbSupportingInfo(9, "billingnetworkcontractingstatus", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/carin-bb/CodeSystem/C4BBPayerAdjudicationStatus", "code": "contracted"}}}}))
+		pharmItemAdj = append(pharmItemAdj, c4bbDiscrimAdj("denialreason", map[string]any{"reason": adjReasonCC}))
+
+		profSupportingInfo = append(profSupportingInfo,
+			c4bbSupportingInfo(12, "billingnetworkcontractingstatus", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/carin-bb/CodeSystem/C4BBPayerAdjudicationStatus", "code": "contracted"}}}}),
+			c4bbSupportingInfo(13, "performingnetworkcontractingstatus", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/carin-bb/CodeSystem/C4BBPayerAdjudicationStatus", "code": "contracted"}}}}),
+		)
+		profItemAdj = append(profItemAdj, c4bbDiscrimAdj("denialreason", map[string]any{"reason": adjReasonCC}))
+	}
+
 	entries := []map[string]any{
 		putEntry("Patient/pat-alice-001", map[string]any{
 			"resourceType": "Patient",
 			"id":           "pat-alice-001",
 			"meta": map[string]any{
-				"profile": []string{"http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-Patient"},
+				"profile": []string{c4bbProfile("C4BB-Patient", v200)},
 			},
 			"extension": []map[string]any{
 				{
@@ -229,7 +353,7 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 			"resourceType": "Organization",
 			"id":           "org-c4bb-insurer",
 			"meta": map[string]any{
-				"profile": []string{"http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-Organization"},
+				"profile": []string{c4bbProfile("C4BB-Organization", v200)},
 			},
 			"identifier": c4bbOrgIdentifiers("1234567893", "12-3456789", "12345", "PAYER-C4BB-001"),
 			"active":     true,
@@ -249,7 +373,7 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 			"resourceType": "Organization",
 			"id":           "org-c4bb-hospital",
 			"meta": map[string]any{
-				"profile": []string{"http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-Organization"},
+				"profile": []string{c4bbProfile("C4BB-Organization", v200)},
 			},
 			"identifier": c4bbOrgIdentifiers("1982736455", "98-7654321", "54321", "PROV-ORG-C4BB-002"),
 			"active":     true,
@@ -269,7 +393,7 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 			"resourceType": "Practitioner",
 			"id":           "prac-c4bb-001",
 			"meta": map[string]any{
-				"profile": []string{"http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-Practitioner"},
+				"profile": []string{c4bbProfile("C4BB-Practitioner", v200)},
 			},
 			"identifier": c4bbPracIdentifiers("1497758544", "11-2233445"),
 			"active":     true,
@@ -279,7 +403,7 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 			"resourceType": "Practitioner",
 			"id":           "prac-c4bb-002",
 			"meta": map[string]any{
-				"profile": []string{"http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-Practitioner"},
+				"profile": []string{c4bbProfile("C4BB-Practitioner", v200)},
 			},
 			"identifier": c4bbPracIdentifiers("1588667638", "22-3344556"),
 			"active":     true,
@@ -289,7 +413,7 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 			"resourceType": "RelatedPerson",
 			"id":           "rel-c4bb-001",
 			"meta": map[string]any{
-				"profile": []string{"http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-RelatedPerson"},
+				"profile": []string{c4bbProfile("C4BB-RelatedPerson", v200)},
 			},
 			"active":  true,
 			"patient": map[string]any{"reference": "Patient/pat-alice-001"},
@@ -329,7 +453,7 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 			"resourceType": "Coverage",
 			"id":           "cov-c4bb-001",
 			"meta": map[string]any{
-				"profile": []string{"http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-Coverage"},
+				"profile": []string{c4bbProfile("C4BB-Coverage", v200)},
 			},
 			"identifier": []map[string]any{
 				{"system": "http://flint.health/c4bb/coverage", "value": "COV-ALICE-C4BB-001"},
@@ -371,7 +495,7 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 			"resourceType": "ExplanationOfBenefit",
 			"id":           "eob-c4bb-01-inpatient",
 			"meta": map[string]any{
-				"profile": []string{"http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-ExplanationOfBenefit-Inpatient-Institutional"},
+				"profile": []string{c4bbProfile("C4BB-ExplanationOfBenefit-Inpatient-Institutional", v200)},
 			},
 			"identifier": []map[string]any{
 				{
@@ -406,7 +530,7 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 				{
 					"relationship": map[string]any{
 						"coding": []map[string]any{
-							{"system": "http://hl7.org/fhir/us/carin-bb/CodeSystem/C4BBRelatedClaimRelationshipCodes", "code": "prior"},
+							{"system": "http://hl7.org/fhir/us/carin-bb/CodeSystem/C4BBRelatedClaimRelationshipCodes", "code": relClaimCode},
 						},
 					},
 					"reference": map[string]any{"system": "http://flint.health/c4bb/claim", "value": "UC-PRIOR-000"},
@@ -431,18 +555,7 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 					},
 				},
 			},
-			"supportingInfo": []map[string]any{
-				c4bbSupportingInfo(1, "admissionperiod", map[string]any{"timingPeriod": map[string]any{"start": "2026-01-10", "end": "2026-01-14"}}),
-				c4bbSupportingInfo(2, "clmrecvddate", map[string]any{"timingDate": "2026-01-18"}),
-				c4bbSupportingInfo(3, "typeofbill", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "https://www.nubc.org/CodeSystem/TypeOfBill", "code": "0111"}}}}),
-				c4bbSupportingInfo(4, "pointoforigin", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "https://www.nubc.org/CodeSystem/PointOfOrigin", "code": "1"}}}}),
-				c4bbSupportingInfo(5, "admtype", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "https://www.nubc.org/CodeSystem/PriorityTypeOfAdmitOrVisit", "code": "1"}}}}),
-				c4bbSupportingInfo(6, "discharge-status", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "https://www.nubc.org/CodeSystem/PatDischargeStatus", "code": "01"}}}}),
-				c4bbSupportingInfo(7, "drg", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "https://www.cms.gov/Medicare/Medicare-Fee-for-Service-Payment/AcuteInpatientPPS/MS-DRG-Classifications-and-Software", "code": "291"}}}}),
-				c4bbSupportingInfo(8, "medicalrecordnumber", map[string]any{"valueString": "MRN-ALICE-001"}),
-				c4bbSupportingInfo(9, "patientaccountnumber", map[string]any{"valueString": "ACCT-ALICE-001"}),
-				c4bbSupportingInfo(10, "billingnetworkcontractingstatus", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/carin-bb/CodeSystem/C4BBPayerAdjudicationStatus", "code": "contracted"}}}}),
-			},
+			"supportingInfo": inpSupportingInfo,
 			"diagnosis": []map[string]any{
 				{
 					"sequence": 1,
@@ -453,7 +566,7 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 						{"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/ex-diagnosistype", "code": "principal"}}},
 					},
 					"onAdmission": map[string]any{
-						"coding": []map[string]any{{"system": "https://www.cms.gov/Medicare/Medicare-Fee-for-Service-Payment/HospitalAcqCond/Coding", "code": "Y"}},
+						"coding": []map[string]any{{"system": "https://www.nubc.org/CodeSystem/PresentOnAdmissionIndicator", "code": "Y"}},
 					},
 				},
 			},
@@ -487,22 +600,10 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 					"servicedPeriod": map[string]any{"start": "2026-01-10", "end": "2026-01-14"},
 					"quantity":       map[string]any{"value": 4},
 					"noteNumber":     []int{1},
-					"adjudication": []map[string]any{
-						c4bbAmountAdj("http://terminology.hl7.org/CodeSystem/adjudication", "submitted", 4200.00),
-						c4bbAmountAdj("http://terminology.hl7.org/CodeSystem/adjudication", "benefit", 3800.00),
-						c4bbDiscrimAdj("adjustmentreason", map[string]any{"reason": adjReasonCC}),
-						c4bbDiscrimAdj("denialreason", map[string]any{"reason": adjReasonCC}),
-						c4bbDiscrimAdj("allowedunits", map[string]any{"value": 4}),
-					},
+					"adjudication":   inpItemAdj,
 				},
 			},
-			"adjudication": []map[string]any{
-				c4bbAmountAdj("http://terminology.hl7.org/CodeSystem/adjudication", "submitted", 4200.00),
-				c4bbDiscrimAdj("adjustmentreason", map[string]any{"reason": adjReasonCC}),
-				c4bbDiscrimAdj("denialreason", map[string]any{"reason": adjReasonCC}),
-				c4bbDiscrimAdj("billingnetworkstatus", map[string]any{"reason": pnoReason}),
-				c4bbDiscrimAdj("benefitpaymentstatus", map[string]any{"reason": paidReason}),
-			},
+			"adjudication": inpHeaderAdj,
 			"total": []map[string]any{
 				c4bbAmountAdj("http://terminology.hl7.org/CodeSystem/adjudication", "submitted", 4200.00),
 				c4bbAmountAdj("http://terminology.hl7.org/CodeSystem/adjudication", "benefit", 3800.00),
@@ -524,7 +625,7 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 			"resourceType": "ExplanationOfBenefit",
 			"id":           "eob-c4bb-02-outpatient",
 			"meta": map[string]any{
-				"profile": []string{"http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-ExplanationOfBenefit-Outpatient-Institutional"},
+				"profile": []string{c4bbProfile("C4BB-ExplanationOfBenefit-Outpatient-Institutional", v200)},
 			},
 			"identifier": []map[string]any{
 				{
@@ -569,21 +670,17 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 					"provider": map[string]any{"reference": "Practitioner/prac-c4bb-001"},
 					"role": map[string]any{
 						"coding": []map[string]any{
-							{"system": "http://hl7.org/fhir/us/carin-bb/CodeSystem/C4BBClaimCareTeamRole", "code": "performing"},
+							{"system": "http://hl7.org/fhir/us/carin-bb/CodeSystem/C4BBClaimCareTeamRole", "code": outpatientCareTeamRole},
+						},
+					},
+					"qualification": map[string]any{
+						"coding": []map[string]any{
+							{"system": "http://nucc.org/provider-taxonomy", "code": "207RC0000X"},
 						},
 					},
 				},
 			},
-			"supportingInfo": []map[string]any{
-				c4bbSupportingInfo(1, "clmrecvddate", map[string]any{"timingDate": "2026-02-07"}),
-				c4bbSupportingInfo(2, "typeofbill", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "https://www.nubc.org/CodeSystem/TypeOfBill", "code": "0131"}}}}),
-				c4bbSupportingInfo(3, "pointoforigin", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "https://www.nubc.org/CodeSystem/PointOfOrigin", "code": "1"}}}}),
-				c4bbSupportingInfo(4, "admtype", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "https://www.nubc.org/CodeSystem/PriorityTypeOfAdmitOrVisit", "code": "3"}}}}),
-				c4bbSupportingInfo(5, "discharge-status", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "https://www.nubc.org/CodeSystem/PatDischargeStatus", "code": "01"}}}}),
-				c4bbSupportingInfo(6, "medicalrecordnumber", map[string]any{"valueString": "MRN-ALICE-001"}),
-				c4bbSupportingInfo(7, "patientaccountnumber", map[string]any{"valueString": "ACCT-ALICE-002"}),
-				c4bbSupportingInfo(8, "billingnetworkcontractingstatus", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/carin-bb/CodeSystem/C4BBPayerAdjudicationStatus", "code": "contracted"}}}}),
-			},
+			"supportingInfo": outSupportingInfo,
 			"diagnosis": []map[string]any{
 				{
 					"sequence": 1,
@@ -613,22 +710,10 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 					"servicedDate": "2026-02-05",
 					"quantity":     map[string]any{"value": 1},
 					"noteNumber":   []int{1},
-					"adjudication": []map[string]any{
-						c4bbAmountAdj("http://terminology.hl7.org/CodeSystem/adjudication", "submitted", 250.00),
-						c4bbAmountAdj("http://terminology.hl7.org/CodeSystem/adjudication", "benefit", 210.00),
-						c4bbDiscrimAdj("adjustmentreason", map[string]any{"reason": adjReasonCC}),
-						c4bbDiscrimAdj("denialreason", map[string]any{"reason": adjReasonCC}),
-						c4bbDiscrimAdj("allowedunits", map[string]any{"value": 1}),
-					},
+					"adjudication": outItemAdj,
 				},
 			},
-			"adjudication": []map[string]any{
-				c4bbAmountAdj("http://terminology.hl7.org/CodeSystem/adjudication", "submitted", 250.00),
-				c4bbDiscrimAdj("adjustmentreason", map[string]any{"reason": adjReasonCC}),
-				c4bbDiscrimAdj("denialreason", map[string]any{"reason": adjReasonCC}),
-				c4bbDiscrimAdj("billingnetworkstatus", map[string]any{"reason": pnoReason}),
-				c4bbDiscrimAdj("benefitpaymentstatus", map[string]any{"reason": paidReason}),
-			},
+			"adjudication": outHeaderAdj,
 			"total": []map[string]any{
 				c4bbAmountAdj("http://terminology.hl7.org/CodeSystem/adjudication", "submitted", 250.00),
 				c4bbAmountAdj("http://terminology.hl7.org/CodeSystem/adjudication", "benefit", 210.00),
@@ -650,7 +735,7 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 			"resourceType": "ExplanationOfBenefit",
 			"id":           "eob-c4bb-03-oral",
 			"meta": map[string]any{
-				"profile": []string{"http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-ExplanationOfBenefit-Oral"},
+				"profile": []string{c4bbProfile("C4BB-ExplanationOfBenefit-Oral", v200)},
 			},
 			"identifier": []map[string]any{
 				{
@@ -701,10 +786,10 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 			"supportingInfo": []map[string]any{
 				c4bbSupportingInfo(1, "clmrecvddate", map[string]any{"timingDate": "2026-03-03"}),
 				c4bbSupportingInfo(2, "servicefacility", map[string]any{"valueReference": map[string]any{"reference": "Location/loc-c4bb-001"}}),
-				c4bbSupportingInfo(3, "orthodontics", map[string]any{"valueBoolean": false}),
+				c4bbSupportingInfo(3, "orthodontics", map[string]any{"valueQuantity": map[string]any{"value": 12}}),
 				c4bbSupportingInfo(4, "prosthesis", map[string]any{"valueBoolean": false}),
-				c4bbSupportingInfo(5, "additionalbodysite", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://snomed.info/sct", "code": "245652007"}}}}),
-				c4bbSupportingInfo(6, "missingtoothnumber", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/ex-tooth", "code": "18"}}}}),
+				c4bbSupportingInfo(5, "additionalbodysite", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/ADAAreaOralCavitySystem", "code": "01"}}}}),
+				c4bbSupportingInfo(6, "missingtoothnumber", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/ADAUniversalToothDesignationSystem", "code": "18"}}}}),
 				c4bbSupportingInfo(7, "medicalrecordnumber", map[string]any{"valueString": "MRN-ALICE-001"}),
 				c4bbSupportingInfo(8, "patientaccountnumber", map[string]any{"valueString": "ACCT-ALICE-003"}),
 			},
@@ -737,10 +822,10 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 						"coding": []map[string]any{{"system": "https://www.cms.gov/Medicare/Coding/place-of-service-codes/Place_of_Service_Code_Set", "code": "11"}},
 					},
 					"bodySite": map[string]any{
-						"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/ex-tooth", "code": "14"}},
+						"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/ADAUniversalToothDesignationSystem", "code": "14"}},
 					},
 					"subSite": []map[string]any{
-						{"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/FDI-surface", "code": "M"}}},
+						{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/carin-bb/CodeSystem/C4BBSurfaceCodes", "code": "M"}}},
 					},
 					"quantity":   map[string]any{"value": 1},
 					"noteNumber": []int{1},
@@ -777,7 +862,7 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 			"resourceType": "ExplanationOfBenefit",
 			"id":           "eob-c4bb-04-pharmacy",
 			"meta": map[string]any{
-				"profile": []string{"http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-ExplanationOfBenefit-Pharmacy"},
+				"profile": []string{c4bbProfile("C4BB-ExplanationOfBenefit-Pharmacy", v200)},
 			},
 			"identifier": []map[string]any{
 				{
@@ -821,17 +906,7 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 					},
 				},
 			},
-			"supportingInfo": []map[string]any{
-				c4bbSupportingInfo(1, "dayssupply", map[string]any{"valueQuantity": map[string]any{"value": 30}}),
-				c4bbSupportingInfo(2, "dawcode", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/NCPDPDispensedAsWrittenOrProductSelectionCode", "code": "0"}}}}),
-				c4bbSupportingInfo(3, "refillnum", map[string]any{"valueQuantity": map[string]any{"value": 1}}),
-				c4bbSupportingInfo(4, "refillsauthorized", map[string]any{"valueQuantity": map[string]any{"value": 5}}),
-				c4bbSupportingInfo(5, "brandgenericindicator", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/NCPDPBrandGenericIndicator", "code": "G"}}}}),
-				c4bbSupportingInfo(6, "rxorigincode", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/NCPDPRxOriginCode", "code": "3"}}}}),
-				c4bbSupportingInfo(7, "clmrecvddate", map[string]any{"timingDate": "2026-03-15"}),
-				c4bbSupportingInfo(8, "compoundcode", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/NCPDPCompoundCode", "code": "1"}}}}),
-				c4bbSupportingInfo(9, "billingnetworkcontractingstatus", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/carin-bb/CodeSystem/C4BBPayerAdjudicationStatus", "code": "contracted"}}}}),
-			},
+			"supportingInfo": pharmSupportingInfo,
 			"insurance": []map[string]any{
 				{"focal": true, "coverage": map[string]any{"reference": "Coverage/cov-c4bb-001"}},
 			},
@@ -839,26 +914,17 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 				{
 					"sequence": 1,
 					"productOrService": map[string]any{
-						"coding": []map[string]any{{"system": "http://hl7.org/fhir/sid/ndc", "code": "00071-0155-23"}},
+						"coding": []map[string]any{{"system": "http://hl7.org/fhir/sid/ndc", "code": "0093-5056-98"}},
 					},
 					"servicedDate": "2026-03-15",
 					"quantity":     map[string]any{"value": 30},
 					"noteNumber":   []int{1},
-					"adjudication": []map[string]any{
-						c4bbAmountAdj("http://terminology.hl7.org/CodeSystem/adjudication", "submitted", 45.00),
-						c4bbAmountAdj("http://hl7.org/fhir/us/carin-bb/CodeSystem/C4BBAdjudication", "drugcost", 40.00),
-						c4bbDiscrimAdj("denialreason", map[string]any{"reason": adjReasonCC}),
-						c4bbDiscrimAdj("rejectreason", map[string]any{
-							"reason": map[string]any{
-								"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/NCPDPRejectCode", "code": "70"}},
-							},
-						}),
-					},
+					"adjudication": pharmItemAdj,
 					"detail": []map[string]any{
 						{
 							"sequence": 1,
 							"productOrService": map[string]any{
-								"coding": []map[string]any{{"system": "http://hl7.org/fhir/sid/ndc", "code": "00071-0155-23"}},
+								"coding": []map[string]any{{"system": "http://hl7.org/fhir/sid/ndc", "code": "0093-5056-98"}},
 							},
 							"quantity": map[string]any{"value": 30},
 						},
@@ -890,7 +956,7 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 			"resourceType": "ExplanationOfBenefit",
 			"id":           "eob-c4bb-05-professional",
 			"meta": map[string]any{
-				"profile": []string{"http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-ExplanationOfBenefit-Professional-NonClinician"},
+				"profile": []string{c4bbProfile("C4BB-ExplanationOfBenefit-Professional-NonClinician", v200)},
 			},
 			"identifier": []map[string]any{
 				{
@@ -938,21 +1004,7 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 					},
 				},
 			},
-			"supportingInfo": []map[string]any{
-				c4bbSupportingInfo(1, "clmrecvddate", map[string]any{"timingDate": "2026-04-03"}),
-				c4bbSupportingInfo(2, "servicefacility", map[string]any{"valueReference": map[string]any{"reference": "Location/loc-c4bb-001"}}),
-				c4bbSupportingInfo(3, "medicalrecordnumber", map[string]any{"valueString": "MRN-ALICE-001"}),
-				c4bbSupportingInfo(4, "patientaccountnumber", map[string]any{"valueString": "ACCT-ALICE-005"}),
-				c4bbSupportingInfo(5, "patientweight", map[string]any{"valueQuantity": map[string]any{"value": 68, "unit": "kg", "system": "http://unitsofmeasure.org", "code": "kg"}}),
-				c4bbSupportingInfo(6, "ambulancetransportreason", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/carin-bb/CodeSystem/C4BBAmbulanceTransportReasonCodes", "code": "A"}}}}),
-				c4bbSupportingInfo(7, "transportationdistance", map[string]any{"valueQuantity": map[string]any{"value": 12, "unit": "mi", "system": "http://unitsofmeasure.org", "code": "[mi_i]"}}),
-				c4bbSupportingInfo(8, "roudtrippurpose", map[string]any{"valueString": "Specialty cardiology evaluation"}),
-				c4bbSupportingInfo(9, "stretcherpurpose", map[string]any{"valueString": "Cardiac monitoring required"}),
-				c4bbSupportingInfo(10, "pickuplocation", map[string]any{"valueString": "742 Evergreen Terrace, Boston, MA"}),
-				c4bbSupportingInfo(11, "dropofflocation", map[string]any{"valueString": "55 Fruit Street, Boston, MA"}),
-				c4bbSupportingInfo(12, "billingnetworkcontractingstatus", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/carin-bb/CodeSystem/C4BBPayerAdjudicationStatus", "code": "contracted"}}}}),
-				c4bbSupportingInfo(13, "performingnetworkcontractingstatus", map[string]any{"code": map[string]any{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/carin-bb/CodeSystem/C4BBPayerAdjudicationStatus", "code": "contracted"}}}}),
-			},
+			"supportingInfo": profSupportingInfo,
 			"diagnosis": []map[string]any{
 				{
 					"sequence": 1,
@@ -969,7 +1021,8 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 			},
 			"item": []map[string]any{
 				{
-					"sequence": 1,
+					"sequence":            1,
+					"informationSequence": []int{5, 6, 7, 8, 9, 10, 11},
 					"productOrService": map[string]any{
 						"coding": []map[string]any{{"system": "http://www.ama-assn.org/go/cpt", "code": "99214"}},
 					},
@@ -980,15 +1033,9 @@ func C4BBTransactionBundleJSON() ([]byte, error) {
 					"locationCodeableConcept": map[string]any{
 						"coding": []map[string]any{{"system": "https://www.cms.gov/Medicare/Coding/place-of-service-codes/Place_of_Service_Code_Set", "code": "11"}},
 					},
-					"quantity":   map[string]any{"value": 1},
-					"noteNumber": []int{1},
-					"adjudication": []map[string]any{
-						c4bbAmountAdj("http://terminology.hl7.org/CodeSystem/adjudication", "submitted", 180.00),
-						c4bbDiscrimAdj("adjustmentreason", map[string]any{"reason": adjReasonCC}),
-						c4bbDiscrimAdj("denialreason", map[string]any{"reason": adjReasonCC}),
-						c4bbDiscrimAdj("benefitpaymentstatus", map[string]any{"reason": paidReason}),
-						c4bbDiscrimAdj("allowedunits", map[string]any{"value": 1}),
-					},
+					"quantity":     map[string]any{"value": 1},
+					"noteNumber":   []int{1},
+					"adjudication": profItemAdj,
 				},
 			},
 			"adjudication": []map[string]any{
@@ -1034,6 +1081,60 @@ func PDexTransactionBundleJSON() ([]byte, error) {
 		return nil, err
 	}
 	rawEntries, _ := baseBundle["entry"].([]any)
+	for _, rawEntry := range rawEntries {
+		entryMap, ok := rawEntry.(map[string]any)
+		if !ok {
+			continue
+		}
+		res, ok := entryMap["resource"].(map[string]any)
+		if !ok {
+			continue
+		}
+		rt, _ := res["resourceType"].(string)
+		rid, _ := res["id"].(string)
+		switch {
+		case rt == "Patient" && rid == "pat-alice-001":
+			if exts, ok := res["extension"].([]any); ok {
+				filtered := make([]any, 0, 3)
+				for _, rawExt := range exts {
+					extMap, ok := rawExt.(map[string]any)
+					if !ok {
+						continue
+					}
+					switch extMap["url"] {
+					case "http://hl7.org/fhir/us/core/StructureDefinition/us-core-race",
+						"http://hl7.org/fhir/us/core/StructureDefinition/us-core-ethnicity",
+						"http://hl7.org/fhir/us/core/StructureDefinition/us-core-birthsex":
+						filtered = append(filtered, extMap)
+					}
+				}
+				res["extension"] = filtered
+			}
+			res["meta"] = map[string]any{
+				"profile": []string{
+					"http://hl7.org/fhir/us/core/StructureDefinition/us-core-patient",
+					"http://hl7.org/fhir/us/davinci-hrex/StructureDefinition/hrex-patient-demographics",
+				},
+			}
+		case rt == "Coverage" && rid == "cov-alice-medicare":
+			res["meta"] = map[string]any{
+				"profile": []string{"http://hl7.org/fhir/us/davinci-hrex/StructureDefinition/hrex-coverage"},
+			}
+			res["subscriber"] = map[string]any{"reference": "Patient/pat-alice-001"}
+		case rt == "Organization" && rid == "org-flint-health":
+			res["meta"] = map[string]any{
+				"profile": []string{
+					"http://hl7.org/fhir/us/core/StructureDefinition/us-core-organization",
+					"http://hl7.org/fhir/us/davinci-hrex/StructureDefinition/hrex-organization",
+				},
+			}
+		case rt == "CarePlan" && rid == "careplan-alice-htn":
+			res["text"] = map[string]any{
+				"status": "generated",
+				"div":    `<div xmlns="http://www.w3.org/1999/xhtml"><p>Hypertension Longitudinal Management Plan for Alice Wonderland</p></div>`,
+			}
+		}
+	}
 
 	pdexReviewAction := map[string]any{
 		"url": "http://hl7.org/fhir/us/davinci-pdex/StructureDefinition/extension-reviewAction",
@@ -1054,7 +1155,9 @@ func PDexTransactionBundleJSON() ([]byte, error) {
 			"resourceType": "ExplanationOfBenefit",
 			"id":           "eob-pdex-pa-001",
 			"meta": map[string]any{
-				"profile": []string{"http://hl7.org/fhir/us/davinci-pdex/StructureDefinition/pdex-priorauthorization"},
+				"profile": []string{
+					"http://hl7.org/fhir/us/davinci-pdex/StructureDefinition/pdex-priorauthorization|2.0.0",
+				},
 			},
 			"extension": []map[string]any{
 				{
@@ -1102,62 +1205,15 @@ func PDexTransactionBundleJSON() ([]byte, error) {
 			},
 			"item": []map[string]any{
 				{
-					"extension": []map[string]any{
-						{
-							"url": "http://hl7.org/fhir/us/davinci-pas/StructureDefinition/extension-itemTraceNumber",
-							"valueIdentifier": map[string]any{
-								"system": "http://flint.health/pdex/trace",
-								"value":  "TRACE-PDEX-001",
-							},
-						},
-						{
-							"url":       "http://hl7.org/fhir/us/davinci-pas/StructureDefinition/extension-itemPreAuthIssueDate",
-							"valueDate": "2026-02-01",
-						},
-						{
-							"url":         "http://hl7.org/fhir/us/davinci-pas/StructureDefinition/extension-itemPreAuthPeriod",
-							"valuePeriod": map[string]any{"start": "2026-02-01", "end": "2026-05-01"},
-						},
-						{
-							"url":         "http://hl7.org/fhir/us/davinci-pas/StructureDefinition/extension-authorizationNumber",
-							"valueString": "AUTH-PDEX-PREV-000",
-						},
-						{
-							"url":         "http://hl7.org/fhir/us/davinci-pas/StructureDefinition/extension-administrationReferenceNumber",
-							"valueString": "ADMIN-PDEX-001",
-						},
-						{
-							"url": "http://hl7.org/fhir/us/davinci-pas/StructureDefinition/extension-itemAuthorizedDetail",
-							"extension": []map[string]any{
-								{
-									"url": "productOrServiceCode",
-									"valueCodeableConcept": map[string]any{
-										"coding": []map[string]any{
-											{"system": "http://www.ama-assn.org/go/cpt", "code": "93306"},
-										},
-									},
-								},
-							},
-						},
-						{
-							"url": "http://hl7.org/fhir/us/davinci-pas/StructureDefinition/extension-itemAuthorizedProvider",
-							"extension": []map[string]any{
-								{
-									"url":            "provider",
-									"valueReference": map[string]any{"reference": "Practitioner/prac-cardiology-1"},
-								},
-							},
-						},
-					},
 					"sequence": 1,
 					"category": map[string]any{
 						"coding": []map[string]any{
-							{"system": "https://codesystem.x12.org/005010/1365", "code": "3", "display": "Consultation"},
+							{"system": "https://x12.org/codes/service-type-codes", "code": "3", "display": "Consultation"},
 						},
 					},
 					"productOrService": map[string]any{
 						"coding": []map[string]any{
-							{"system": "http://www.ama-assn.org/go/cpt", "code": "93306", "display": "Echocardiography"},
+							{"system": "http://www.ama-assn.org/go/cpt", "code": "93306", "display": "TTE W/DOPPLER COMPLETE"},
 						},
 					},
 					"servicedDate": "2026-02-10",
@@ -1175,6 +1231,7 @@ func PDexTransactionBundleJSON() ([]byte, error) {
 							"category": map[string]any{
 								"coding": []map[string]any{
 									{"system": "http://hl7.org/fhir/us/davinci-pdex/CodeSystem/PDexAdjudicationDiscriminator", "code": "allowedunits"},
+									{"system": "http://hl7.org/fhir/us/davinci-pdex/CodeSystem/PDexPayerAdjudicationStatus", "code": "innetwork", "display": "In Network"},
 								},
 							},
 							"value": 1,
@@ -1183,6 +1240,7 @@ func PDexTransactionBundleJSON() ([]byte, error) {
 							"category": map[string]any{
 								"coding": []map[string]any{
 									{"system": "http://hl7.org/fhir/us/davinci-pdex/CodeSystem/PDexAdjudicationDiscriminator", "code": "consumedunits"},
+									{"system": "http://hl7.org/fhir/us/davinci-pdex/CodeSystem/PDexPayerAdjudicationStatus", "code": "innetwork", "display": "In Network"},
 								},
 							},
 							"value": 1,
@@ -1191,36 +1249,14 @@ func PDexTransactionBundleJSON() ([]byte, error) {
 							"category": map[string]any{
 								"coding": []map[string]any{
 									{"system": "http://hl7.org/fhir/us/davinci-pdex/CodeSystem/PDexAdjudicationDiscriminator", "code": "denialreason"},
+									{"system": "http://hl7.org/fhir/us/davinci-pdex/CodeSystem/PDexPayerAdjudicationStatus", "code": "innetwork", "display": "In Network"},
 								},
 							},
 							"reason": map[string]any{
 								"coding": []map[string]any{
-									{"system": "https://codesystem.x12.org/005010/1328", "code": "01"},
+									{"system": "https://x12.org/codes/claim-adjustment-reason-codes", "code": "45", "display": "Charge exceeds fee schedule/maximum allowable or contracted/legislated fee arrangement"},
 								},
 							},
-						},
-					},
-				},
-			},
-			"adjudication": []map[string]any{
-				{
-					"extension": []map[string]any{pdexReviewAction},
-					"category": map[string]any{
-						"coding": []map[string]any{
-							{"system": "http://terminology.hl7.org/CodeSystem/adjudication", "code": "submitted"},
-						},
-					},
-					"amount": map[string]any{"value": 850.00, "currency": "USD"},
-				},
-				{
-					"category": map[string]any{
-						"coding": []map[string]any{
-							{"system": "http://hl7.org/fhir/us/davinci-pdex/CodeSystem/PDexPayerAdjudicationStatus", "code": "innetwork"},
-						},
-					},
-					"reason": map[string]any{
-						"coding": []map[string]any{
-							{"system": "http://hl7.org/fhir/us/davinci-pdex/CodeSystem/PDexPayerAdjudicationStatus", "code": "innetwork"},
 						},
 					},
 				},
@@ -1229,8 +1265,13 @@ func PDexTransactionBundleJSON() ([]byte, error) {
 				{
 					"extension": []map[string]any{
 						{
-							"url":          "http://hl7.org/fhir/us/davinci-pdex/StructureDefinition/PriorAuthorizationUtilization",
-							"valueBoolean": true,
+							"url": "http://hl7.org/fhir/us/davinci-pdex/StructureDefinition/PriorAuthorizationUtilization",
+							"valueQuantity": map[string]any{
+								"value":  1.0,
+								"unit":   "unit",
+								"system": "http://unitsofmeasure.org",
+								"code":   "1",
+							},
 						},
 					},
 					"category": map[string]any{
@@ -1281,7 +1322,6 @@ func PDexTransactionBundleJSON() ([]byte, error) {
 			"meta": map[string]any{
 				"profile": []string{
 					"http://hl7.org/fhir/us/davinci-pdex/StructureDefinition/pdex-medicationdispense",
-					"http://hl7.org/fhir/us/core/StructureDefinition/us-core-medicationdispense",
 				},
 			},
 			"status": "completed",
@@ -1292,7 +1332,7 @@ func PDexTransactionBundleJSON() ([]byte, error) {
 			},
 			"medicationCodeableConcept": map[string]any{
 				"coding": []map[string]any{
-					{"system": "http://hl7.org/fhir/sid/ndc", "code": "00071-0155-23", "display": "Atorvastatin 10 MG Oral Tablet"},
+					{"system": "http://hl7.org/fhir/sid/ndc", "code": "0093-5056-98", "display": "Atorvastatin Calcium, 90 TABLET, FILM COATED in 1 BOTTLE (0093-5056-98) (package)"},
 					{"system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "617312", "display": "atorvastatin 10 MG Oral Tablet"},
 				},
 			},
@@ -1355,7 +1395,7 @@ func PDexTransactionBundleJSON() ([]byte, error) {
 							"url": "http://hl7.org/fhir/us/davinci-pdex/StructureDefinition/ProvenanceSourceFrom",
 							"valueCodeableConcept": map[string]any{
 								"coding": []map[string]any{
-									{"system": "http://hl7.org/fhir/us/davinci-pdex/CodeSystem/ProvenancePayerDataSource", "code": "hl7fhir", "display": "HL7 FHIR"},
+									{"system": "http://hl7.org/fhir/us/davinci-pdex/CodeSystem/ProvenancePayerDataSource", "code": "hl7fhirr4", "display": "FHIR R4"},
 								},
 							},
 						},

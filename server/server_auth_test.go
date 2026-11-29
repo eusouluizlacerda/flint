@@ -408,7 +408,7 @@ func TestServer_PatientCompartmentIsolation_Integration(t *testing.T) {
 		assert.Equal(t, 1, int(obsBundle["total"].(float64)))
 		entries := obsBundle["entry"].([]any)
 		require.Len(t, entries, 1)
-		assert.Equal(t, "Observation/obs-100", entries[0].(map[string]any)["fullUrl"])
+		assert.Equal(t, ts.URL+"/fhir/r4/test-compartment/Observation/obs-100", entries[0].(map[string]any)["fullUrl"])
 
 		// Unfiltered GET /Patient without _id= parameter must ONLY return pat-100
 		respPat := doPat100(http.MethodGet, "/fhir/r4/test-compartment/Patient", "")
@@ -434,9 +434,9 @@ func TestServer_PatientCompartmentIsolation_Integration(t *testing.T) {
 		for _, e := range entries {
 			fullURLs = append(fullURLs, e.(map[string]any)["fullUrl"].(string))
 		}
-		assert.Contains(t, fullURLs, "Practitioner/prac-shared")
-		assert.Contains(t, fullURLs, "Observation/obs-100")
-		assert.NotContains(t, fullURLs, "Observation/obs-200")
+		assert.Contains(t, fullURLs, ts.URL+"/fhir/r4/test-compartment/Practitioner/prac-shared")
+		assert.Contains(t, fullURLs, ts.URL+"/fhir/r4/test-compartment/Observation/obs-100")
+		assert.NotContains(t, fullURLs, ts.URL+"/fhir/r4/test-compartment/Observation/obs-200")
 
 		// 2. Token with only Practitioner scope (no Observation scope) cannot _revinclude=Observation:performer -> 403 Forbidden
 		pracOnlyToken, err := mockVal.IssueToken("prac-only", "user/Practitioner.rs", "", time.Hour, nil)
@@ -675,7 +675,7 @@ func TestServer_PatientCompartmentIsolation_Integration(t *testing.T) {
 		require.NoError(t, json.NewDecoder(respAll.Body).Decode(&evBundle))
 		evEntries := evBundle["entry"].([]any)
 		require.Len(t, evEntries, 1, "expected only Patient/pat-100 when token lacks Observation and Practitioner scopes")
-		assert.Equal(t, "Patient/pat-100", evEntries[0].(map[string]any)["fullUrl"])
+		assert.Equal(t, ts.URL+"/fhir/r4/test-compartment/Patient/pat-100", evEntries[0].(map[string]any)["fullUrl"])
 
 		// 3. Malformed _count or _offset on $everything returns 400 Bad Request
 		for _, q := range []string{"_count=-1", "_count=abc", "_offset=-5"} {

@@ -59,7 +59,7 @@ func CPDSTransactionBundleJSON() ([]byte, error) {
 		return putEntry("DocumentReference/"+id, map[string]any{
 			"resourceType": "DocumentReference",
 			"id":           id,
-			"identifier":   []map[string]any{{"system": "http://hospital.example.org/documents", "value": "DOC-" + id}},
+			"identifier":   []map[string]any{{"system": "https://flint-fhir.io/identifiers/documents", "value": "DOC-" + id}},
 			"status":       "current",
 			"type":         map[string]any{"coding": []map[string]any{{"system": "http://loinc.org", "code": loincCode, "display": loincDisplay}}},
 			"category": []map[string]any{
@@ -134,7 +134,6 @@ func CPDSTransactionBundleJSON() ([]byte, error) {
 			"status":       "final",
 			"category": []map[string]any{
 				{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-observation-category", "code": "clinical-test", "display": "Clinical Test"}}},
-				{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-category", "code": "clinical-test", "display": "Clinical Test"}}},
 			},
 			"code":              map[string]any{"coding": []map[string]any{{"system": "http://loinc.org", "code": "8601-7", "display": "EKG impression"}}},
 			"subject":           map[string]any{"reference": "Patient/pat-alice-001"},
@@ -175,11 +174,11 @@ func USQCTransactionBundleJSON() ([]byte, error) {
 		switch em["fullUrl"] {
 		case "MedicationRequest/medreq-alice-lisinopril", "MedicationRequest/medreq-alice-atorvastatin-ref":
 			res["doNotPerform"] = false
-			res["reasonCode"] = []map[string]any{{"coding": []map[string]any{{"system": "http://snomed.info/sct", "code": "38341003", "display": "Essential hypertension"}}}}
+			res["reasonCode"] = []map[string]any{{"coding": []map[string]any{{"system": "http://snomed.info/sct", "code": "38341003", "display": "Hypertensive disorder"}}}}
 			res["reasonReference"] = []map[string]any{{"reference": "Condition/cond-alice-htn"}}
 		case "ServiceRequest/sr-alice-lipid":
 			res["doNotPerform"] = false
-			res["reasonCode"] = []map[string]any{{"coding": []map[string]any{{"system": "http://snomed.info/sct", "code": "38341003", "display": "Essential hypertension"}}}}
+			res["reasonCode"] = []map[string]any{{"coding": []map[string]any{{"system": "http://snomed.info/sct", "code": "38341003", "display": "Hypertensive disorder"}}}}
 			res["reasonReference"] = []map[string]any{{"reference": "Condition/cond-alice-htn"}}
 			res["occurrencePeriod"] = map[string]any{"start": "2026-01-15T09:35:00Z", "end": "2026-01-15T10:00:00Z"}
 		}
@@ -235,8 +234,8 @@ func USQCTransactionBundleJSON() ([]byte, error) {
 			"started":           "2026-01-15T09:38:00Z",
 			"numberOfSeries":    1,
 			"numberOfInstances": 1,
-			"procedureCode":     []map[string]any{{"coding": []map[string]any{{"system": "http://loinc.org", "code": "30746-2", "display": "XR Chest 2 Views"}}}},
-			"reasonCode":        []map[string]any{{"coding": []map[string]any{{"system": "http://snomed.info/sct", "code": "38341003", "display": "Essential hypertension"}}}},
+			"procedureCode":     []map[string]any{{"coding": []map[string]any{{"system": "http://loinc.org", "code": "30746-2", "display": "Portable XR Chest Views"}}}},
+			"reasonCode":        []map[string]any{{"coding": []map[string]any{{"system": "http://snomed.info/sct", "code": "38341003", "display": "Hypertensive disorder"}}}},
 			"series": []map[string]any{
 				{
 					"uid":      "2.16.840.1.113883.3.1985.1.1",
@@ -278,7 +277,7 @@ func USQCTransactionBundleJSON() ([]byte, error) {
 			"received":     "2026-01-15T09:52:00Z",
 			"recipient":    []map[string]any{{"reference": "Patient/pat-alice-001"}},
 			"sender":       map[string]any{"reference": "Practitioner/prac-cardiology-1"},
-			"reasonCode":   []map[string]any{{"coding": []map[string]any{{"system": "http://snomed.info/sct", "code": "38341003", "display": "Essential hypertension"}}}},
+			"reasonCode":   []map[string]any{{"coding": []map[string]any{{"system": "http://snomed.info/sct", "code": "38341003", "display": "Hypertensive disorder"}}}},
 			"payload":      []map[string]any{{"contentString": "Home blood pressure monitoring education provided."}},
 		}),
 		putEntry("Communication/comm-alice-notdone", map[string]any{
@@ -308,7 +307,7 @@ func USQCTransactionBundleJSON() ([]byte, error) {
 			"occurrenceDateTime":  "2026-01-15T09:45:00Z",
 			"authoredOn":          "2026-01-15T09:40:00Z",
 			"requester":           map[string]any{"reference": "Practitioner/prac-cardiology-1"},
-			"reasonCode":          []map[string]any{{"coding": []map[string]any{{"system": "http://snomed.info/sct", "code": "38341003", "display": "Essential hypertension"}}}},
+			"reasonCode":          []map[string]any{{"coding": []map[string]any{{"system": "http://snomed.info/sct", "code": "38341003", "display": "Hypertensive disorder"}}}},
 		}),
 		putEntry("DeviceRequest/devreq-alice-prohibited", map[string]any{
 			"resourceType": "DeviceRequest",
@@ -348,7 +347,7 @@ func USQCTransactionBundleJSON() ([]byte, error) {
 			"context":         map[string]any{"reference": "Encounter/enc-alice-001"},
 			"effectivePeriod": map[string]any{"start": "2026-01-15T09:30:00Z", "end": "2026-01-15T09:31:00Z"},
 			"performer":       []map[string]any{{"actor": map[string]any{"reference": "Practitioner/prac-cardiology-1"}}},
-			"reasonCode":      []map[string]any{{"coding": []map[string]any{{"system": "http://snomed.info/sct", "code": "38341003", "display": "Essential hypertension"}}}},
+			"reasonCode":      []map[string]any{{"coding": []map[string]any{{"system": "http://snomed.info/sct", "code": "38341003", "display": "Hypertensive disorder"}}}},
 			"request":         map[string]any{"reference": "MedicationRequest/medreq-alice-lisinopril"},
 			"dosage": map[string]any{
 				"text":  "10 mg orally",
@@ -682,7 +681,6 @@ func CCRRTransactionBundleJSON() ([]byte, error) {
 			"verificationStatus": map[string]any{"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/condition-ver-status", "code": "confirmed"}}},
 			"category": []map[string]any{
 				{"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/condition-category", "code": "problem-list-item"}}},
-				{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-tags", "code": "sdoh"}}},
 				{"coding": []map[string]any{{"system": "http://snomed.info/sct", "code": "363346000", "display": "Malignant neoplastic disease"}}},
 				{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/mcode/CodeSystem/snomed-requested-cs", "code": "primary-cancer-condition"}}},
 			},
@@ -718,7 +716,6 @@ func CCRRTransactionBundleJSON() ([]byte, error) {
 			"verificationStatus": map[string]any{"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/condition-ver-status", "code": "confirmed"}}},
 			"category": []map[string]any{
 				{"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/condition-category", "code": "problem-list-item"}}},
-				{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-tags", "code": "sdoh"}}},
 				{"coding": []map[string]any{{"system": "http://snomed.info/sct", "code": "128462008", "display": "Secondary malignant neoplastic disease"}}},
 				{"coding": []map[string]any{{"system": "http://hl7.org/fhir/us/mcode/CodeSystem/snomed-requested-cs", "code": "secondary-cancer-condition"}}},
 			},
@@ -927,7 +924,7 @@ func CCRRTransactionBundleJSON() ([]byte, error) {
 			"id":                "obs-ccrr-bp",
 			"status":            "final",
 			"category":          []map[string]any{{"coding": []map[string]any{{"system": "http://terminology.hl7.org/CodeSystem/observation-category", "code": "vital-signs"}}}},
-			"code":              map[string]any{"coding": []map[string]any{{"system": "http://loinc.org", "code": "85354-9", "display": "Blood pressure panel"}}},
+			"code":              map[string]any{"coding": []map[string]any{{"system": "http://loinc.org", "code": "85354-9", "display": "Blood pressure panel with all children optional"}}},
 			"subject":           map[string]any{"reference": "Patient/pat-ccrr-001"},
 			"effectiveDateTime": "2024-09-10T09:05:00Z",
 			"component": []map[string]any{

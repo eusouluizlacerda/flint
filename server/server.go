@@ -3641,7 +3641,7 @@ func (s *Server) handleInstanceHistory(w http.ResponseWriter, r *http.Request) {
 			}
 
 			entry := map[string]any{
-				"fullUrl": fmt.Sprintf("%s/%s", rt, rid),
+				"fullUrl": s.bundleEntryFullURL(r, tenant, rt, rid),
 				"request": map[string]any{
 					"method": method,
 					"url":    fmt.Sprintf("%s/%s", rt, rid),
@@ -5521,6 +5521,7 @@ func (s *Server) handlePatientEverything(w http.ResponseWriter, r *http.Request)
 	}
 
 	s.writeSearchSetBundleWithOpts(w, r, sr, store.SearchParams{
+		TenantID: tenant,
 		Count:    count,
 		Offset:   offset,
 		ResType:  "$everything",
@@ -6113,7 +6114,7 @@ func (s *Server) writeSearchSetBundleWithOpts(w http.ResponseWriter, r *http.Req
 			}
 
 			entries = append(entries, map[string]any{
-				"fullUrl":  fmt.Sprintf("%s/%s", res.ResType, res.ResID),
+				"fullUrl":  s.bundleEntryFullURL(r, params.TenantID, res.ResType, res.ResID),
 				"resource": resource,
 				"search": map[string]any{
 					"mode": "match",
@@ -6133,7 +6134,7 @@ func (s *Server) writeSearchSetBundleWithOpts(w http.ResponseWriter, r *http.Req
 			}
 
 			entries = append(entries, map[string]any{
-				"fullUrl":  fmt.Sprintf("%s/%s", inc.ResType, inc.ResID),
+				"fullUrl":  s.bundleEntryFullURL(r, params.TenantID, inc.ResType, inc.ResID),
 				"resource": resource,
 				"search": map[string]any{
 					"mode": "include",
@@ -6164,6 +6165,21 @@ func (s *Server) writeSearchSetBundleWithOpts(w http.ResponseWriter, r *http.Req
 	}
 
 	s.writeOperationResponse(w, r, http.StatusOK, "Bundle", bundle)
+}
+
+func (s *Server) bundleEntryFullURL(r *http.Request, tenant, resType, resID string) string {
+	if r != nil {
+		if base := strings.TrimRight(requestBaseURL(r), "/"); base != "" {
+			if rc, ok := tenantRouteFromContext(r.Context()); ok && rc.flatMode {
+				return fmt.Sprintf("%s/fhir/r4/%s/%s", base, resType, resID)
+			}
+			if tenant != "" {
+				return fmt.Sprintf("%s/fhir/r4/%s/%s/%s", base, tenant, resType, resID)
+			}
+			return fmt.Sprintf("%s/fhir/r4/%s/%s", base, resType, resID)
+		}
+	}
+	return fmt.Sprintf("urn:fhir:%s:%s", resType, resID)
 }
 
 func (s *Server) buildSearchBundleLinks(r *http.Request, sr *store.SearchResults, params store.SearchParams) []map[string]string {
@@ -8041,46 +8057,30 @@ func (s *Server) buildCapabilityStatement(r *http.Request) map[string]any {
 			})
 		}
 	}
-	resEntries = append(resEntries, map[string]any{
-		"type":              "ViewDefinition",
-		"profile":           "http://hl7.org/fhir/uv/sql-on-fhir/StructureDefinition/ViewDefinition",
-		"versioning":        "versioned-update",
-		"readHistory":       false,
-		"updateCreate":      true,
-		"conditionalCreate": false,
-		"conditionalRead":   "not-supported",
-		"conditionalUpdate": false,
-		"conditionalDelete": "not-supported",
-		"interaction": []map[string]string{
-			{"code": "read"},
-			{"code": "create"},
-			{"code": "update"},
-			{"code": "delete"},
-			{"code": "search-type"},
-		},
-		"operation": []map[string]string{
-			{
-				"name":       "run",
-				"definition": "http://hl7.org/fhir/uv/sql-on-fhir/OperationDefinition/ViewDefinition-run",
-			},
-			{
-				"name":       "export",
-				"definition": "http://hl7.org/fhir/uv/sql-on-fhir/OperationDefinition/ViewDefinition-export",
-			},
-			{
-				"name":       "sql",
-				"definition": "http://flint.fhir.org/OperationDefinition/ViewDefinition-sql",
-			},
-		},
-	})
-
 	smartCfg := s.resolveSMARTConfig(r)
+	tenant := ""
+	if r != nil {
+		tenant = strings.TrimSpace(r.PathValue("tenant"))
+	}
+	if tenant == "" {
+		tenant = "demo"
+	}
+	implURL := strings.TrimRight(requestBaseURL(r), "/")
+	if implURL == "" {
+		implURL = "https://flint-fhir.io"
+	}
+	implURL += "/fhir/r4/" + tenant
 
 	cap := map[string]any{
 		"resourceType": "CapabilityStatement",
 		"status":       "active",
+		"date":         serviceBaseURLTimestamp,
 		"kind":         "instance",
 		"fhirVersion":  "4.0.1",
+		"implementation": map[string]any{
+			"description": "Flint FHIR R4 Server",
+			"url":         implURL,
+		},
 		"instantiates": []string{
 			"http://hl7.org/fhir/us/core/CapabilityStatement/us-core-server",
 			"http://hl7.org/fhir/uv/ipa/CapabilityStatement/ipa-server",

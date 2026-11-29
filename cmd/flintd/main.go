@@ -14,6 +14,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"database/sql"
 	"encoding/json"
 	"flag"
@@ -22,6 +23,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -42,7 +44,10 @@ import (
 	"github.com/flint-fhir/flint/store/sqlite"
 )
 
-var version = server.Version
+var (
+	version      = server.Version
+	serveTLSFunc = listenAndServeTLS
+)
 
 type stringListFlag []string
 
@@ -84,6 +89,8 @@ type cliOptions struct {
 	otlpHeaders          string
 	mllpAddr             string
 	mllpTenant           string
+	tlsCertFile          string
+	tlsKeyFile           string
 }
 
 func main() {
@@ -131,6 +138,8 @@ func parseCLIOptions(args []string, errOut io.Writer) (cliOptions, error) {
 	fs.StringVar(&opts.otlpHeaders, "otlp-headers", "", "Comma-separated OpenTelemetry OTLP HTTP headers (e.g. 'Authorization=Bearer xyz')")
 	fs.StringVar(&opts.mllpAddr, "mllp-addr", "", "Optional HL7 v2 MLLP v1 TCP listener address (e.g. ':2575'; disabled when empty)")
 	fs.StringVar(&opts.mllpTenant, "mllp-tenant", "", "Target FHIR tenant ID for incoming MLLP connections (default 'default')")
+	fs.StringVar(&opts.tlsCertFile, "tls-cert-file", "", "Optional PEM TLS certificate file to serve HTTPS (enforces TLS 1.2+)")
+	fs.StringVar(&opts.tlsKeyFile, "tls-key-file", "", "Optional PEM TLS private key file to serve HTTPS (requires --tls-cert-file)")
 	if err := fs.Parse(args); err != nil {
 		return cliOptions{}, err
 	}
@@ -1008,6 +1017,11 @@ func run(
 		return err
 	}
 
+	tlsCertFile, tlsKeyFile, err := resolveTLSConfig(cliOpts, getenv)
+	if err != nil {
+		return err
+	}
+
 	mllpSrv, err := startMLLPServerIfConfigured(srv, cliOpts, logger, getenv)
 	if err != nil {
 		return err
@@ -1021,11 +1035,51 @@ func run(
 		addr = ":8080"
 	}
 
-	logger.Info("starting flint", "addr", addr)
+	if tlsCertFile != "" {
+		logger.Info("starting flint with TLS", "addr", addr, "min_version", "1.2")
+		if serve == nil || reflect.ValueOf(serve).Pointer() == reflect.ValueOf(http.ListenAndServe).Pointer() {
+			if err := serveTLSFunc(addr, tlsCertFile, tlsKeyFile, srv.Handler()); err != nil {
+				return fmt.Errorf("tls server: %w", err)
+			}
+			return nil
+		}
+	} else {
+		logger.Info("starting flint", "addr", addr)
+	}
 	if err := serve(addr, srv.Handler()); err != nil {
 		return fmt.Errorf("server: %w", err)
 	}
 	return nil
+}
+
+func resolveTLSConfig(cliOpts cliOptions, getenv func(string) string) (string, string, error) {
+	certFile := strings.TrimSpace(firstNonEmpty(cliOpts.tlsCertFile, getenv("FLINT_TLS_CERT_FILE")))
+	keyFile := strings.TrimSpace(firstNonEmpty(cliOpts.tlsKeyFile, getenv("FLINT_TLS_KEY_FILE")))
+	if certFile == "" && keyFile == "" {
+		return "", "", nil
+	}
+	if certFile == "" || keyFile == "" {
+		return "", "", fmt.Errorf("both --tls-cert-file/FLINT_TLS_CERT_FILE and --tls-key-file/FLINT_TLS_KEY_FILE must be set together")
+	}
+	if _, err := tls.LoadX509KeyPair(certFile, keyFile); err != nil {
+		return "", "", fmt.Errorf("load tls keypair: %w", err)
+	}
+	return certFile, keyFile, nil
+}
+
+func newTLSServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 15 * time.Second,
+		TLSConfig: &tls.Config{
+			MinVersion: tls.VersionTLS12,
+		},
+	}
+}
+
+func listenAndServeTLS(addr, certFile, keyFile string, handler http.Handler) error {
+	return newTLSServer(addr, handler).ListenAndServeTLS(certFile, keyFile)
 }
 
 func startMLLPServerIfConfigured(srv *server.Server, cliOpts cliOptions, logger *slog.Logger, getenv func(string) string) (*hl7v2.MLLPServer, error) {

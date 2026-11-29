@@ -292,9 +292,9 @@ func TestSeedRun_SQLiteRoundTripAndUSCoreConformance(t *testing.T) {
 	adiObsOutcome := engine.ValidateJSONWithProfiles("Observation", adiObsBytes, []string{"http://hl7.org/fhir/us/core/StructureDefinition/us-core-observation-adi-documentation|8.0.0"}, "")
 	assert.True(t, adiObsOutcome.IsValid(), "Observation ADI Documentation v8.0.0 validation failed: %+v", adiObsOutcome.Issues)
 
-	// 8. Seed Da Vinci Plan-Net (plannet), US Drug Formulary (formulary), CARIN Blue Button (c4bb),
+	// 8. Seed US Core v8.0.0 (uscore8), Da Vinci Plan-Net (plannet), US Drug Formulary (formulary), CARIN Blue Button (c4bb),
 	// Da Vinci PDex (pdex), Da Vinci PAS (pas), CPDS (cpds), US Quality Core (usqc), CCRR (ccrr), & AU Core (aucore) cohorts
-	for _, suiteName := range []string{"plannet", "formulary", "c4bb", "pdex", "pas", "cpds", "usqc", "ccrr", "aucore"} {
+	for _, suiteName := range []string{"uscore8", "plannet", "formulary", "c4bb", "c4bb110", "pdex", "pas", "cpds", "usqc", "ccrr", "aucore"} {
 		require.NoError(t, Run(t.Context(), Config{
 			BaseURL:    ts.URL,
 			Tenant:     suiteName,
@@ -303,8 +303,11 @@ func TestSeedRun_SQLiteRoundTripAndUSCoreConformance(t *testing.T) {
 			Out:        io.Discard,
 		}), "seed suite %s failed under strict referential integrity", suiteName)
 	}
+	us8PatBytes := getRaw("/fhir/r4/uscore8/Patient/pat-alice-001")
+	assert.Contains(t, string(us8PatBytes), `"valueCoding":{"code":"248152002"`)
 	for _, fn := range []func() ([]byte, error){
 		C4BBTransactionBundleJSON,
+		C4BB110TransactionBundleJSON,
 		PDexTransactionBundleJSON,
 		PASTransactionBundleJSON,
 		CPDSTransactionBundleJSON,
