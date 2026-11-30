@@ -6,13 +6,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/dynamicpb"
@@ -23,11 +21,27 @@ import (
 )
 
 type terminologyConcept struct {
-	System     string            `json:"system"`
-	Code       string            `json:"code"`
-	Display    string            `json:"display,omitempty"`
-	Parents    []string          `json:"-"`
-	Properties map[string]string `json:"-"`
+	System                string            `json:"system"`
+	Code                  string            `json:"code"`
+	Display               string            `json:"display,omitempty"`
+	Language              string            `json:"-"`
+	Parents               []string          `json:"-"`
+	Properties            map[string]string `json:"-"`
+	Version               string            `json:"-"`
+	Definition            string            `json:"-"`
+	Abstract              bool              `json:"-"`
+	Inactive              bool              `json:"-"`
+	Status                string            `json:"-"`
+	ExplicitNotSelectable *bool             `json:"-"`
+	ExplicitInactive      *bool             `json:"-"`
+	ExplicitDeprecated    *bool             `json:"-"`
+	ExplicitStatus        string            `json:"-"`
+	DeprecatedInVS        bool              `json:"-"`
+	TreeParent            string            `json:"-"`
+	ChildCodes            []string          `json:"-"`
+	TypedProps            []txPropertyValue `json:"-"`
+	Designations          []txDesignation   `json:"-"`
+	Extensions            []map[string]any  `json:"-"`
 }
 
 type builtInCodeSystemDef struct {
@@ -59,6 +73,16 @@ var builtInCodeSystems = map[string]builtInCodeSystemDef{
 			{System: "http://hl7.org/fhir/observation-status", Code: "cancelled", Display: "Cancelled"},
 			{System: "http://hl7.org/fhir/observation-status", Code: "entered-in-error", Display: "Entered in Error"},
 			{System: "http://hl7.org/fhir/observation-status", Code: "unknown", Display: "Unknown"},
+		},
+	},
+	"http://hl7.org/fhir/publication-status": {
+		Name: "PublicationStatus",
+		URL:  "http://hl7.org/fhir/publication-status",
+		Concepts: []terminologyConcept{
+			{System: "http://hl7.org/fhir/publication-status", Code: "draft", Display: "Draft"},
+			{System: "http://hl7.org/fhir/publication-status", Code: "active", Display: "Active"},
+			{System: "http://hl7.org/fhir/publication-status", Code: "retired", Display: "Retired"},
+			{System: "http://hl7.org/fhir/publication-status", Code: "unknown", Display: "Unknown"},
 		},
 	},
 	"http://terminology.hl7.org/CodeSystem/condition-clinical": {
@@ -143,6 +167,7 @@ var builtInCodeSystems = map[string]builtInCodeSystemDef{
 var builtInValueSetToCodeSystem = map[string]string{
 	"http://hl7.org/fhir/ValueSet/administrative-gender":            "http://hl7.org/fhir/administrative-gender",
 	"http://hl7.org/fhir/ValueSet/observation-status":               "http://hl7.org/fhir/observation-status",
+	"http://hl7.org/fhir/ValueSet/publication-status":               "http://hl7.org/fhir/publication-status",
 	"http://hl7.org/fhir/ValueSet/condition-clinical":               "http://terminology.hl7.org/CodeSystem/condition-clinical",
 	"http://hl7.org/fhir/ValueSet/allergyintolerance-clinical":      "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical",
 	"http://hl7.org/fhir/ValueSet/observation-category":             "http://terminology.hl7.org/CodeSystem/observation-category",
@@ -171,137 +196,6 @@ func (s *Server) SetTerminologyClient(c *txclient.Client) {
 // TerminologyClient returns the configured federated terminology client, or nil if disabled.
 func (s *Server) TerminologyClient() *txclient.Client {
 	return s.txClient
-}
-
-func (s *Server) extractTerminologyParams(r *http.Request, defaultResType string) (map[string]string, map[string]any) {
-	out := make(map[string]string)
-	for k, vals := range r.URL.Query() {
-		if len(vals) > 0 {
-			out[k] = strings.TrimSpace(vals[0])
-		}
-	}
-	var inlineResource map[string]any
-	if r.Method == http.MethodPost && r.Body != nil {
-		bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, 4*1024*1024))
-		if err == nil && len(bodyBytes) > 0 {
-			var root map[string]any
-			if isProtoContentType(r) {
-				if pm, pErr := s.protoToFHIRMapWithMeta("Parameters", bodyBytes, 0, time.Time{}); pErr == nil {
-					if params, ok := pm["parameter"].([]any); ok && len(params) > 0 {
-						for _, p := range params {
-							if item, ok := p.(map[string]any); ok {
-								if n, _ := item["name"].(string); strings.TrimSpace(n) != "" {
-									root = pm
-									break
-								}
-							}
-						}
-					}
-				}
-				if root == nil && defaultResType != "" {
-					if rm, rErr := s.protoToFHIRMapWithMeta(defaultResType, bodyBytes, 0, time.Time{}); rErr == nil {
-						root = rm
-					}
-				}
-			} else if isXMLContentType(r) {
-				root, _ = decodeXMLBodyToFHIRMap(bodyBytes)
-			} else {
-				_ = json.Unmarshal(bodyBytes, &root)
-			}
-			if root != nil {
-				rt, _ := root["resourceType"].(string)
-				switch rt {
-				case "Parameters":
-					if params, ok := root["parameter"].([]any); ok {
-						for _, p := range params {
-							pm, ok := p.(map[string]any)
-							if !ok {
-								continue
-							}
-							name, _ := pm["name"].(string)
-							if name == "" {
-								continue
-							}
-							for _, vk := range []string{"valueUri", "valueCanonical", "valueCode", "valueString", "valueId"} {
-								if sVal, ok := pm[vk].(string); ok && sVal != "" {
-									out[name] = strings.TrimSpace(sVal)
-								}
-							}
-							switch iVal := pm["valueInteger"].(type) {
-							case float64:
-								out[name] = strconv.Itoa(int(iVal))
-							case int:
-								out[name] = strconv.Itoa(iVal)
-							case int64:
-								out[name] = strconv.FormatInt(iVal, 10)
-							case int32:
-								out[name] = strconv.Itoa(int(iVal))
-							}
-							if name == "valueSet" || name == "conceptMap" || name == "codeSystem" {
-								if resMap, ok := pm["resource"].(map[string]any); ok {
-									inlineResource = resMap
-								}
-							}
-							if bVal, ok := pm["valueBoolean"].(bool); ok {
-								if bVal {
-									out[name] = "true"
-								} else {
-									out[name] = "false"
-								}
-							}
-							if name == "coding" {
-								if codingMap, ok := pm["valueCoding"].(map[string]any); ok {
-									if sys, _ := codingMap["system"].(string); sys != "" && out["system"] == "" {
-										out["system"] = sys
-									}
-									if code, _ := codingMap["code"].(string); code != "" && out["code"] == "" {
-										out["code"] = code
-									}
-									if disp, _ := codingMap["display"].(string); disp != "" && out["display"] == "" {
-										out["display"] = disp
-									}
-								}
-							}
-							if name == "codeableConcept" {
-								if ccMap, ok := pm["valueCodeableConcept"].(map[string]any); ok {
-									if codings, ok := ccMap["coding"].([]any); ok && len(codings) > 0 {
-										if codingMap, ok := codings[0].(map[string]any); ok {
-											if sys, _ := codingMap["system"].(string); sys != "" && out["system"] == "" {
-												out["system"] = sys
-											}
-											if code, _ := codingMap["code"].(string); code != "" && out["code"] == "" {
-												out["code"] = code
-											}
-											if disp, _ := codingMap["display"].(string); disp != "" && out["display"] == "" {
-												out["display"] = disp
-											}
-										}
-									}
-								}
-							}
-							if name == "codingA" || name == "codingB" {
-								if codingMap, ok := pm["valueCoding"].(map[string]any); ok {
-									if sys, _ := codingMap["system"].(string); sys != "" && out["system"] == "" {
-										out["system"] = sys
-									}
-									if code, _ := codingMap["code"].(string); code != "" {
-										if name == "codingA" && out["codeA"] == "" {
-											out["codeA"] = code
-										} else if name == "codingB" && out["codeB"] == "" {
-											out["codeB"] = code
-										}
-									}
-								}
-							}
-						}
-					}
-				case "ValueSet", "ConceptMap", "CodeSystem":
-					inlineResource = root
-				}
-			}
-		}
-	}
-	return out, inlineResource
 }
 
 func (s *Server) writeTerminologyResourceResponse(w http.ResponseWriter, r *http.Request, resType string, out map[string]any) {
@@ -347,105 +241,11 @@ func (s *Server) resolveLocalValueSetConcepts(ctx context.Context, tenant, vsID,
 }
 
 func (s *Server) resolveValueSetConceptsWithDepth(ctx context.Context, tenant, vsID, vsURL string, inlineVS map[string]any, depth int, allowFederation bool) (string, string, []terminologyConcept, error) {
-	if depth > 5 {
-		return "", "", nil, fmt.Errorf("maximum ValueSet nesting depth exceeded")
+	meta, concepts, evalErr := s.evaluateValueSetFull(ctx, tenant, vsID, vsURL, inlineVS, depth, allowFederation)
+	if evalErr != nil {
+		return "", "", nil, evalErr
 	}
-	vsMap, canonVSURL, localReadErr := s.loadLocalValueSetMap(ctx, tenant, vsID, vsURL, inlineVS)
-	if localReadErr != nil && vsURL == "" && canonVSURL == "" {
-		return "", "", nil, localReadErr
-	}
-	if canonVSURL != "" {
-		vsURL = canonVSURL
-	}
-
-	if vsMap != nil {
-		resolvedURL, _ := vsMap["url"].(string)
-		if resolvedURL == "" {
-			resolvedURL = vsURL
-		}
-		resolvedName, _ := vsMap["name"].(string)
-		concepts := extractConceptsFromValueSetMap(vsMap)
-
-		if len(concepts) == 0 {
-			if allowFederation && s.txClient != nil && s.valueSetMapNeedsExternalFederation(ctx, tenant, vsMap, depth) {
-				if txVS, txErr := s.expandValueSetViaTxClient(ctx, map[string]string{"url": resolvedURL}, vsID, resolvedURL, inlineVS, vsMap); txErr == nil {
-					if txConcepts := extractConceptsFromValueSetMap(txVS); len(txConcepts) > 0 {
-						return resolvedURL, resolvedName, deduplicateTerminologyConcepts(txConcepts), nil
-					}
-				} else if ue, ok := txclient.AsUpstreamError(txErr); ok && ue.IsTransient() && !s.txClient.FailOpen() {
-					return "", "", nil, txErr
-				}
-			}
-			if compose, ok := vsMap["compose"].(map[string]any); ok {
-				if includes, ok := compose["include"].([]any); ok {
-					for _, inc := range includes {
-						incMap, ok := inc.(map[string]any)
-						if !ok {
-							continue
-						}
-						concepts = append(concepts, s.evaluateComposeConceptSet(ctx, tenant, incMap, depth, allowFederation)...)
-					}
-				}
-				if excludes, ok := compose["exclude"].([]any); ok && len(excludes) > 0 {
-					var excluded []terminologyConcept
-					for _, exc := range excludes {
-						excMap, ok := exc.(map[string]any)
-						if !ok {
-							continue
-						}
-						excluded = append(excluded, s.evaluateComposeConceptSet(ctx, tenant, excMap, depth, allowFederation)...)
-					}
-					if len(excluded) > 0 {
-						kept := make([]terminologyConcept, 0, len(concepts))
-						for _, c := range concepts {
-							isExcl := false
-							for _, ex := range excluded {
-								if ex.Code == c.Code && (ex.System == "" || c.System == "" || strings.EqualFold(ex.System, c.System)) {
-									isExcl = true
-									break
-								}
-							}
-							if !isExcl {
-								kept = append(kept, c)
-							}
-						}
-						concepts = kept
-					}
-				}
-			}
-		}
-		return resolvedURL, resolvedName, deduplicateTerminologyConcepts(concepts), nil
-	}
-
-	// Fallback to built-in ValueSet or CodeSystem URL
-	baseVSURL := stripCanonicalVersion(vsURL)
-	targetCS := builtInValueSetToCodeSystem[baseVSURL]
-	if targetCS == "" {
-		targetCS = baseVSURL
-	}
-	if csDef, ok := builtInCodeSystems[targetCS]; ok {
-		if allowFederation && s.txClient != nil && partialBuiltInCodeSystems[targetCS] && vsURL != "" {
-			if txVS, txErr := s.txClient.ExpandValueSet(ctx, map[string]string{"url": vsURL}, nil); txErr == nil {
-				txName, _ := txVS["name"].(string)
-				return vsURL, firstNonEmpty(txName, csDef.Name), deduplicateTerminologyConcepts(extractConceptsFromValueSetMap(txVS)), nil
-			} else if ue, ok := txclient.AsUpstreamError(txErr); ok && ue.IsTransient() && !s.txClient.FailOpen() {
-				return "", "", nil, txErr
-			}
-		}
-		return vsURL, csDef.Name, csDef.Concepts, nil
-	}
-
-	if allowFederation && s.txClient != nil && vsURL != "" {
-		txVS, txErr := s.txClient.ExpandValueSet(ctx, map[string]string{"url": vsURL}, nil)
-		if txErr == nil {
-			txURL, _ := txVS["url"].(string)
-			txName, _ := txVS["name"].(string)
-			return firstNonEmpty(txURL, vsURL), txName, deduplicateTerminologyConcepts(extractConceptsFromValueSetMap(txVS)), nil
-		}
-		return "", "", nil, txErr
-	}
-
-	return "", "", nil, fmt.Errorf("ValueSet %q not found", firstNonEmpty(vsURL, vsID))
+	return firstNonEmpty(meta.URL, vsURL), meta.Name, concepts, nil
 }
 
 func stripCanonicalVersion(u string) string {
@@ -790,84 +590,6 @@ func deduplicateTerminologyConcepts(in []terminologyConcept) []terminologyConcep
 	return out
 }
 
-func (s *Server) evaluateComposeConceptSet(ctx context.Context, tenant string, setMap map[string]any, depth int, allowFederation bool) []terminologyConcept {
-	sys, _ := setMap["system"].(string)
-	var sysConcepts []terminologyConcept
-	hasSysCriteria := false
-
-	if rawConcepts, ok := setMap["concept"].([]any); ok && len(rawConcepts) > 0 {
-		hasSysCriteria = true
-		for _, rc := range rawConcepts {
-			if cm, ok := rc.(map[string]any); ok {
-				code, _ := cm["code"].(string)
-				disp, _ := cm["display"].(string)
-				if disp == "" && sys != "" {
-					if lookedUp, _, ok := s.lookupCodeInSystem(ctx, tenant, "", sys, code); ok {
-						disp = lookedUp.Display
-					}
-				}
-				if code != "" {
-					sysConcepts = append(sysConcepts, terminologyConcept{System: sys, Code: code, Display: disp})
-				}
-			}
-		}
-	} else if rawFilters, ok := setMap["filter"].([]any); ok && len(rawFilters) > 0 && sys != "" {
-		hasSysCriteria = true
-		csConcepts, _, _ := s.resolveCodeSystemConcepts(ctx, tenant, "", sys)
-		parentsByCode := buildCodeSystemParentsMap(csConcepts)
-		for _, c := range csConcepts {
-			matchedAll := true
-			for _, rf := range rawFilters {
-				fm, ok := rf.(map[string]any)
-				if !ok {
-					continue
-				}
-				if !matchesCodeSystemFilter(c, fm, parentsByCode) {
-					matchedAll = false
-					break
-				}
-			}
-			if matchedAll {
-				sysConcepts = append(sysConcepts, c)
-			}
-		}
-	} else if sys != "" {
-		hasSysCriteria = true
-		csConcepts, _, _ := s.resolveCodeSystemConcepts(ctx, tenant, "", sys)
-		sysConcepts = append(sysConcepts, csConcepts...)
-	}
-
-	var vsConcepts []terminologyConcept
-	hasVSCriteria := false
-	if rawVSList, ok := setMap["valueSet"].([]any); ok && len(rawVSList) > 0 {
-		for idx, rawVS := range rawVSList {
-			vsCanon, _ := rawVS.(string)
-			vsCanon = strings.TrimSpace(vsCanon)
-			if vsCanon == "" {
-				continue
-			}
-			_, _, nested, err := s.resolveValueSetConceptsWithDepth(ctx, tenant, "", vsCanon, nil, depth+1, allowFederation)
-			if err != nil {
-				continue
-			}
-			if !hasVSCriteria || idx == 0 {
-				vsConcepts = nested
-				hasVSCriteria = true
-			} else {
-				vsConcepts = intersectTerminologyConcepts(vsConcepts, nested)
-			}
-		}
-	}
-
-	if hasSysCriteria && hasVSCriteria {
-		return intersectTerminologyConcepts(sysConcepts, vsConcepts)
-	}
-	if hasSysCriteria {
-		return sysConcepts
-	}
-	return vsConcepts
-}
-
 func intersectTerminologyConcepts(a, b []terminologyConcept) []terminologyConcept {
 	var out []terminologyConcept
 	for _, ca := range a {
@@ -924,248 +646,25 @@ func codeIsAncestorOrEqual(ancestorCode, code string, parentsByCode map[string][
 	return false
 }
 
-func matchesCodeSystemFilter(c terminologyConcept, fm map[string]any, parentsByCode map[string][]string) bool {
-	prop, _ := fm["property"].(string)
-	op, _ := fm["op"].(string)
-	val, _ := fm["value"].(string)
-	prop = strings.TrimSpace(prop)
-	op = strings.ToLower(strings.TrimSpace(op))
-
-	targetVal := c.Code
-	if prop != "" && !strings.EqualFold(prop, "code") && !strings.EqualFold(prop, "concept") {
-		if strings.EqualFold(prop, "display") {
-			targetVal = c.Display
-		} else if c.Properties != nil {
-			targetVal = c.Properties[prop]
-		} else {
-			targetVal = ""
-		}
-	}
-
-	switch op {
-	case "=":
-		return strings.EqualFold(targetVal, val) || c.Code == val
-	case "in":
-		for part := range strings.SplitSeq(val, ",") {
-			if trimmed := strings.TrimSpace(part); trimmed != "" && (strings.EqualFold(targetVal, trimmed) || c.Code == trimmed) {
-				return true
-			}
-		}
-		return false
-	case "not-in":
-		for part := range strings.SplitSeq(val, ",") {
-			if trimmed := strings.TrimSpace(part); trimmed != "" && (strings.EqualFold(targetVal, trimmed) || c.Code == trimmed) {
-				return false
-			}
-		}
-		return true
-	case "is-a":
-		return codeIsAncestorOrEqual(val, c.Code, parentsByCode, true)
-	case "descendent-of", "descendant-of":
-		return codeIsAncestorOrEqual(val, c.Code, parentsByCode, false)
-	case "is-not-a":
-		return !codeIsAncestorOrEqual(val, c.Code, parentsByCode, true)
-	case "regex":
-		re, err := regexp.Compile(val)
-		if err != nil {
-			return false
-		}
-		return re.MatchString(targetVal)
-	case "exists":
-		wantExists := strings.EqualFold(strings.TrimSpace(val), "true")
-		hasVal := strings.TrimSpace(targetVal) != ""
-		return wantExists == hasVal
-	default:
-		return false
-	}
-}
-
 func (s *Server) resolveCodeSystemConcepts(ctx context.Context, tenant, csID, csURL string) ([]terminologyConcept, string, error) {
 	return s.resolveCodeSystemConceptsWithInline(ctx, tenant, csID, csURL, nil)
 }
 
 func (s *Server) resolveCodeSystemConceptsWithInline(ctx context.Context, tenant, csID, csURL string, inlineCS map[string]any) ([]terminologyConcept, string, error) {
-	var csMap map[string]any
-	if inlineCS != nil && inlineCS["resourceType"] == "CodeSystem" {
-		csMap = inlineCS
-	} else if csID != "" && s.store != nil {
-		rec, err := s.store.ReadResourceWithMeta(ctx, tenant, "CodeSystem", csID)
-		if err == nil {
-			if m, err := s.protoToFHIRMapWithMeta("CodeSystem", rec.ResourceProto, rec.ResVersion, rec.LastUpdated); err == nil {
-				csMap = m
-			}
-		} else if igCS := s.lookupIGCodeSystem(csID, csURL); igCS != nil {
-			csMap = igCS
-		} else {
-			builtInByID := map[string]string{
-				"administrative-gender":       "http://hl7.org/fhir/administrative-gender",
-				"loinc":                       "http://loinc.org",
-				"snomed-ct":                   "http://snomed.info/sct",
-				"sct":                         "http://snomed.info/sct",
-				"snomed":                      "http://snomed.info/sct",
-				"rxnorm":                      "http://www.nlm.nih.gov/research/umls/rxnorm",
-				"observation-status":          "http://hl7.org/fhir/observation-status",
-				"condition-clinical":          "http://terminology.hl7.org/CodeSystem/condition-clinical",
-				"allergyintolerance-clinical": "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical",
-				"observation-category":        "http://terminology.hl7.org/CodeSystem/observation-category",
-			}
-			if bURL, ok := builtInByID[strings.ToLower(strings.TrimSpace(csID))]; ok {
-				csURL = bURL
-			} else if csURL == "" {
-				return nil, "", err
-			}
-		}
-	} else if csURL != "" && s.store != nil {
-		lookupURL := csURL
-		reqVersion := ""
-		if pipe := strings.IndexByte(lookupURL, '|'); pipe != -1 {
-			reqVersion = strings.TrimSpace(lookupURL[pipe+1:])
-			lookupURL = strings.TrimSpace(lookupURL[:pipe])
-		}
-		sr, err := s.store.Search(ctx, store.SearchParams{
-			TenantID: tenant,
-			ResType:  "CodeSystem",
-			URIs:     map[string]string{"url": lookupURL},
-			Count:    5,
-		})
-		if err != nil || len(sr.Matches) == 0 {
-			sr, err = s.store.Search(ctx, store.SearchParams{
-				TenantID: tenant,
-				ResType:  "CodeSystem",
-				Tokens:   map[string]string{"url": lookupURL},
-				Count:    5,
-			})
-		}
-		if err == nil && len(sr.Matches) > 0 {
-			for _, res := range sr.Matches {
-				if m, convErr := s.protoToFHIRMapWithMeta("CodeSystem", res.ResourceProto, res.ResVersion, res.LastUpdated); convErr == nil {
-					mv, _ := m["version"].(string)
-					if reqVersion == "" || strings.TrimSpace(mv) == "" || strings.TrimSpace(mv) == reqVersion {
-						csMap = m
-						break
-					}
-				}
-			}
-		}
+	meta, concepts, evalErr := s.resolveCodeSystemFull(ctx, tenant, csID, csURL, inlineCS)
+	if evalErr != nil {
+		return nil, "", evalErr
 	}
-	if csMap == nil {
-		csMap = s.lookupIGCodeSystem(csID, csURL)
-	}
-
-	if csMap != nil {
-		sysURL, _ := csMap["url"].(string)
-		if sysURL == "" {
-			sysURL = csURL
-		}
-		csName, _ := csMap["name"].(string)
-		if csName == "" {
-			csName, _ = csMap["title"].(string)
-		}
-		var concepts []terminologyConcept
-		childToParents := make(map[string][]string)
-		var walkConcepts func(list []any, parentCode string)
-		walkConcepts = func(list []any, parentCode string) {
-			for _, item := range list {
-				cm, ok := item.(map[string]any)
-				if !ok {
-					continue
-				}
-				code, _ := cm["code"].(string)
-				disp, _ := cm["display"].(string)
-				var parents []string
-				if parentCode != "" {
-					parents = append(parents, parentCode)
-				}
-				var props map[string]string
-				if rawProps, ok := cm["property"].([]any); ok {
-					for _, rp := range rawProps {
-						pm, ok := rp.(map[string]any)
-						if !ok {
-							continue
-						}
-						pCode, _ := pm["code"].(string)
-						pVal := ""
-						for _, vk := range []string{"valueCode", "valueString", "valueUri"} {
-							if sVal, ok := pm[vk].(string); ok && sVal != "" {
-								pVal = sVal
-								break
-							}
-						}
-						if pVal == "" {
-							if bVal, ok := pm["valueBoolean"].(bool); ok {
-								pVal = strconv.FormatBool(bVal)
-							} else if iVal, ok := pm["valueInteger"].(float64); ok {
-								pVal = strconv.Itoa(int(iVal))
-							}
-						}
-						if pCode != "" && pVal != "" {
-							if props == nil {
-								props = make(map[string]string)
-							}
-							props[pCode] = pVal
-							switch pCode {
-							case "parent", "subsumedBy":
-								parents = append(parents, pVal)
-							case "child":
-								if code != "" {
-									childToParents[pVal] = append(childToParents[pVal], code)
-								}
-							}
-						}
-					}
-				}
-				if code != "" {
-					concepts = append(concepts, terminologyConcept{
-						System:     sysURL,
-						Code:       code,
-						Display:    disp,
-						Parents:    parents,
-						Properties: props,
-					})
-				}
-				if children, ok := cm["concept"].([]any); ok {
-					walkConcepts(children, code)
-				}
-			}
-		}
-		if rootConcepts, ok := csMap["concept"].([]any); ok {
-			walkConcepts(rootConcepts, "")
-		}
-		if len(childToParents) > 0 {
-			for i := range concepts {
-				if extra, ok := childToParents[concepts[i].Code]; ok {
-					concepts[i].Parents = append(concepts[i].Parents, extra...)
-				}
-			}
-		}
-		return concepts, csName, nil
-	}
-
-	if csDef, ok := builtInCodeSystems[csURL]; ok {
-		return csDef.Concepts, csDef.Name, nil
-	}
-
-	return nil, "", fmt.Errorf("CodeSystem %q not found", firstNonEmpty(csURL, csID))
-}
-
-func (s *Server) lookupCodeInSystem(ctx context.Context, tenant, csID, system, code string) (terminologyConcept, string, bool) {
-	concepts, csName, err := s.resolveCodeSystemConcepts(ctx, tenant, csID, system)
-	if err != nil {
-		return terminologyConcept{}, "", false
-	}
-	for _, c := range concepts {
-		if c.Code == code {
-			return c, csName, true
-		}
-	}
-	return terminologyConcept{}, csName, false
+	return concepts, meta.Name, nil
 }
 
 // handleValueSetExpand handles GET/POST /fhir/r4/{tenant}/ValueSet/$expand and /ValueSet/{id}/$expand.
 func (s *Server) handleValueSetExpand(w http.ResponseWriter, r *http.Request) {
 	tenant := r.PathValue("tenant")
 	vsID := r.PathValue("id")
-	params, inlineVS := s.extractTerminologyParams(r, "ValueSet")
+	req := s.extractTerminologyRequest(r, "ValueSet")
+	params := req.Values
+	inlineVS := req.InlineResource
 	vsURL := params["url"]
 
 	if vsID == "" && vsURL == "" && inlineVS == nil {
@@ -1173,10 +672,13 @@ func (s *Server) handleValueSetExpand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if s.txClient != nil {
-		localVSMap, needsExt := s.valueSetNeedsExternalFederation(r.Context(), tenant, vsID, vsURL, inlineVS)
+	ec := req.evalContext()
+	ctx := withTxEvalContext(r.Context(), ec)
+
+	if s.txClient != nil && len(req.TxResources) == 0 {
+		localVSMap, needsExt := s.valueSetNeedsExternalFederation(ctx, tenant, vsID, vsURL, inlineVS)
 		if needsExt {
-			txVS, txErr := s.expandValueSetViaTxClient(r.Context(), params, vsID, vsURL, inlineVS, localVSMap)
+			txVS, txErr := s.expandValueSetViaTxClient(ctx, params, vsID, vsURL, inlineVS, localVSMap)
 			if txErr == nil && txVS != nil {
 				if vsID != "" && txVS["id"] == nil {
 					txVS["id"] = vsID
@@ -1189,87 +691,37 @@ func (s *Server) handleValueSetExpand(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			// Transient upstream error with FailOpen=true: try local partial fallback if available.
-			resolvedURL, resolvedName, concepts, localErr := s.resolveLocalValueSetConcepts(r.Context(), tenant, vsID, vsURL, inlineVS)
-			if localErr != nil || len(concepts) == 0 {
-				s.writeUpstreamTerminologyError(w, txErr)
+			if vsMeta, concepts, evalErr := s.evaluateValueSetFull(ctx, tenant, vsID, vsURL, inlineVS, 0, false); evalErr == nil && len(concepts) > 0 {
+				if vsID != "" && vsMeta.ID == "" {
+					vsMeta.ID = vsID
+				}
+				s.writeTerminologyResourceResponse(w, r, "ValueSet", buildExpansionFromEvaluation(vsMeta, ec, concepts, req))
 				return
 			}
-			s.writeExpandedValueSetFromConcepts(w, r, vsID, resolvedURL, resolvedName, concepts, params)
+			s.writeUpstreamTerminologyError(w, txErr)
 			return
 		}
 	}
 
-	resolvedURL, resolvedName, concepts, err := s.resolveLocalValueSetConcepts(r.Context(), tenant, vsID, vsURL, inlineVS)
-	if err != nil {
-		writeOperationOutcome(w, http.StatusNotFound, "not-found", err.Error())
+	vsMeta, concepts, evalErr := s.evaluateValueSetFull(ctx, tenant, vsID, vsURL, inlineVS, 0, false)
+	if evalErr != nil {
+		writeTxEvalError(w, r, evalErr)
 		return
 	}
-	s.writeExpandedValueSetFromConcepts(w, r, vsID, resolvedURL, resolvedName, concepts, params)
-}
-
-func (s *Server) writeExpandedValueSetFromConcepts(w http.ResponseWriter, r *http.Request, vsID, resolvedURL, resolvedName string, concepts []terminologyConcept, params map[string]string) {
-	filter := strings.ToLower(strings.TrimSpace(params["filter"]))
-	var filtered []terminologyConcept
-	for _, c := range concepts {
-		if filter != "" {
-			if !strings.Contains(strings.ToLower(c.Code), filter) && !strings.Contains(strings.ToLower(c.Display), filter) {
-				continue
-			}
-		}
-		filtered = append(filtered, c)
+	if !req.Explicit["count"] && len(concepts) > 1000 {
+		writeTxEvalError(w, r, &txEvalError{
+			HTTPStatus:  http.StatusUnprocessableEntity,
+			IssueCode:   "too-costly",
+			TxIssueType: "too-costly",
+			MessageID:   "VALUESET_TOO_COSTLY",
+			Message:     fmt.Sprintf("The value set expansion has too many codes to display (%d); specify count parameter", len(concepts)),
+		})
+		return
 	}
-
-	total := len(filtered)
-	offset := 0
-	if v := params["offset"]; v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
-			offset = n
-		}
+	if vsID != "" && vsMeta.ID == "" {
+		vsMeta.ID = vsID
 	}
-	count := 100
-	if v := params["count"]; v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			count = n
-		}
-	}
-
-	start := min(offset, total)
-	end := min(start+count, total)
-	page := filtered[start:end]
-
-	contains := make([]map[string]any, 0, len(page))
-	for _, c := range page {
-		entry := map[string]any{
-			"system": c.System,
-			"code":   c.Code,
-		}
-		if c.Display != "" {
-			entry["display"] = c.Display
-		}
-		contains = append(contains, entry)
-	}
-
-	out := map[string]any{
-		"resourceType": "ValueSet",
-		"status":       "active",
-		"expansion": map[string]any{
-			"identifier": "urn:uuid:" + uuid.NewString(),
-			"timestamp":  time.Now().UTC().Format(time.RFC3339),
-			"total":      total,
-			"offset":     offset,
-			"contains":   contains,
-		},
-	}
-	if vsID != "" {
-		out["id"] = vsID
-	}
-	if resolvedURL != "" {
-		out["url"] = resolvedURL
-	}
-	if resolvedName != "" {
-		out["name"] = resolvedName
-	}
-
+	out := buildExpansionFromEvaluation(vsMeta, ec, concepts, req)
 	s.writeTerminologyResourceResponse(w, r, "ValueSet", out)
 }
 
@@ -1277,101 +729,71 @@ func (s *Server) writeExpandedValueSetFromConcepts(w http.ResponseWriter, r *htt
 func (s *Server) handleValueSetValidateCode(w http.ResponseWriter, r *http.Request) {
 	tenant := r.PathValue("tenant")
 	vsID := r.PathValue("id")
-	params, inlineVS := s.extractTerminologyParams(r, "ValueSet")
-	vsURL := params["url"]
-	code := params["code"]
-	system := params["system"]
-	reqDisplay := params["display"]
+	req := s.extractTerminologyRequest(r, "ValueSet")
+	vsURL := req.Values["url"]
 
-	if code == "" {
-		writeOperationOutcome(w, http.StatusBadRequest, "required", "ValueSet/$validate-code requires 'code' parameter")
-		return
-	}
-	if vsID == "" && vsURL == "" && inlineVS == nil {
-		writeOperationOutcome(w, http.StatusBadRequest, "required", "ValueSet/$validate-code requires 'url' parameter, instance id, or inline ValueSet")
-		return
-	}
-
-	_, _, concepts, err := s.resolveLocalValueSetConcepts(r.Context(), tenant, vsID, vsURL, inlineVS)
-	var matched *terminologyConcept
-	if err == nil {
-		for i := range concepts {
-			c := &concepts[i]
-			if c.Code == code && (system == "" || c.System == "" || strings.EqualFold(c.System, system)) {
-				matched = c
-				break
-			}
-		}
-	}
-
-	if matched == nil && s.txClient != nil {
-		localVSMap, needsExt := s.valueSetNeedsExternalFederation(r.Context(), tenant, vsID, vsURL, inlineVS)
-		if err != nil || needsExt {
-			txParams, txErr := s.validateValueSetViaTxClient(r.Context(), params, vsURL, inlineVS, localVSMap)
-			if txErr == nil && txParams != nil {
-				s.writeTerminologyResourceResponse(w, r, "Parameters", txParams)
-				return
-			}
-			if ue, ok := txclient.AsUpstreamError(txErr); !ok || !ue.IsTransient() || !s.txClient.FailOpen() || err != nil {
-				s.writeUpstreamTerminologyError(w, txErr)
-				return
-			}
-		}
-	}
-
-	if err != nil {
-		writeOperationOutcome(w, http.StatusNotFound, "not-found", err.Error())
+	if vsID == "" && vsURL == "" && req.InlineResource == nil {
+		writeTxEvalError(w, r, &txEvalError{
+			HTTPStatus:  http.StatusBadRequest,
+			IssueCode:   "required",
+			TxIssueType: "invalid-data",
+			Message:     "ValueSet/$validate-code requires 'url' parameter, instance id, or inline ValueSet",
+		})
 		return
 	}
 
-	result := matched != nil
-	msg := ""
-	if matched != nil && reqDisplay != "" && matched.Display != "" && !strings.EqualFold(reqDisplay, matched.Display) {
-		result = false
-		msg = fmt.Sprintf("code %q is valid in system %q, but display %q does not match expected %q", code, matched.System, reqDisplay, matched.Display)
-	} else if matched == nil {
-		msg = fmt.Sprintf("code %q (system %q) is not in ValueSet %q", code, system, firstNonEmpty(vsURL, vsID))
+	ctx := withTxEvalContext(r.Context(), req.evalContext())
+	outParams, evalErr := s.evaluateValidateCode(ctx, tenant, "ValueSet", vsID, vsURL, req.InlineResource, req)
+	if evalErr != nil {
+		writeTxEvalError(w, r, evalErr)
+		return
 	}
+	s.writeTerminologyResourceResponse(w, r, "Parameters", outParams)
+}
 
-	outParams := []map[string]any{
-		{"name": "result", "valueBoolean": result},
-		{"name": "code", "valueCode": code},
-	}
-	if matched != nil {
-		if matched.System != "" {
-			outParams = append(outParams, map[string]any{"name": "system", "valueUri": matched.System})
-		}
-		if matched.Display != "" {
-			outParams = append(outParams, map[string]any{"name": "display", "valueString": matched.Display})
-		}
-	}
-	if msg != "" {
-		outParams = append(outParams, map[string]any{"name": "message", "valueString": msg})
-	}
+func (s *Server) handleValueSetBatchValidateCode(w http.ResponseWriter, r *http.Request) {
+	s.handleBatchValidateCodeImpl(w, r, "ValueSet")
+}
 
-	s.writeTerminologyResourceResponse(w, r, "Parameters", map[string]any{
-		"resourceType": "Parameters",
-		"parameter":    outParams,
-	})
+func (s *Server) handleCodeSystemBatchValidateCode(w http.ResponseWriter, r *http.Request) {
+	s.handleBatchValidateCodeImpl(w, r, "CodeSystem")
 }
 
 // handleCodeSystemLookup handles GET/POST /fhir/r4/{tenant}/CodeSystem/$lookup and /CodeSystem/{id}/$lookup.
 func (s *Server) handleCodeSystemLookup(w http.ResponseWriter, r *http.Request) {
 	tenant := r.PathValue("tenant")
 	csID := r.PathValue("id")
-	params, _ := s.extractTerminologyParams(r, "CodeSystem")
-	system := params["system"]
+	req := s.extractTerminologyRequest(r, "CodeSystem")
+	params := req.Values
+	system := firstNonEmpty(params["system"], params["url"])
 	code := params["code"]
+	version := params["version"]
+	if version != "" && system != "" && !strings.Contains(system, "|") {
+		system = system + "|" + version
+	}
 
 	if code == "" || (system == "" && csID == "") {
-		writeOperationOutcome(w, http.StatusBadRequest, "required", "CodeSystem/$lookup requires 'code' and 'system' (or CodeSystem instance id)")
+		writeTxEvalError(w, r, &txEvalError{
+			HTTPStatus:  http.StatusBadRequest,
+			IssueCode:   "required",
+			TxIssueType: "invalid-data",
+			Message:     "CodeSystem/$lookup requires 'code' and 'system' (or CodeSystem instance id)",
+		})
 		return
 	}
 
-	concept, csName, ok := s.lookupCodeInSystem(r.Context(), tenant, csID, system, code)
-	if !ok {
-		if s.txClient != nil && csID == "" && system != "" && !s.isCompleteLocalCodeSystem(r.Context(), tenant, "", system) {
-			txParams, txErr := s.txClient.LookupCode(r.Context(), params)
+	ec := req.evalContext()
+	ctx := withTxEvalContext(r.Context(), ec)
+	csMeta, csConcepts, csErr := s.resolveCodeSystemFull(ctx, tenant, csID, system, req.InlineResource)
+	var found *terminologyConcept
+	if csErr == nil {
+		if c, ok := codeExistsInCS(csConcepts, code, csMeta.isCaseSensitive()); ok {
+			found = &c
+		}
+	}
+	if found == nil {
+		if s.txClient != nil && csID == "" && system != "" && len(req.TxResources) == 0 && !s.isCompleteLocalCodeSystem(ctx, tenant, "", system) {
+			txParams, txErr := s.txClient.LookupCode(ctx, params)
 			if txErr == nil && txParams != nil {
 				s.writeTerminologyResourceResponse(w, r, "Parameters", txParams)
 				return
@@ -1379,28 +801,30 @@ func (s *Server) handleCodeSystemLookup(w http.ResponseWriter, r *http.Request) 
 			s.writeUpstreamTerminologyError(w, txErr)
 			return
 		}
-		writeOperationOutcome(w, http.StatusNotFound, "not-found",
-			fmt.Sprintf("code %q not found in CodeSystem %q", code, firstNonEmpty(system, csID)))
+		if csErr != nil {
+			writeTxEvalError(w, r, csErr)
+			return
+		}
+		writeTxEvalError(w, r, &txEvalError{
+			HTTPStatus:  http.StatusNotFound,
+			IssueCode:   "not-found",
+			TxIssueType: "invalid-code",
+			MessageID:   "Unable_to_find_code__in_system",
+			Message:     fmt.Sprintf("code %q not found in CodeSystem %q", code, firstNonEmpty(csMeta.URL, system, csID)),
+		})
 		return
 	}
 
-	if csName == "" {
-		csName = firstNonEmpty(concept.System, system)
+	var requestedProps []string
+	for _, p := range req.Multi["property"] {
+		for part := range strings.SplitSeq(p, ",") {
+			if trimmed := strings.TrimSpace(part); trimmed != "" {
+				requestedProps = appendUniqueString(requestedProps, trimmed)
+			}
+		}
 	}
-
-	outParams := []map[string]any{
-		{"name": "name", "valueString": csName},
-		{"name": "code", "valueCode": concept.Code},
-		{"name": "display", "valueString": concept.Display},
-	}
-	if concept.System != "" {
-		outParams = append(outParams, map[string]any{"name": "system", "valueUri": concept.System})
-	}
-
-	s.writeTerminologyResourceResponse(w, r, "Parameters", map[string]any{
-		"resourceType": "Parameters",
-		"parameter":    outParams,
-	})
+	out := formatLookupOutput(csMeta, *found, requestedProps, ec.DisplayLanguage, csConcepts, ec.UsedSupplements)
+	s.writeTerminologyResourceResponse(w, r, "Parameters", out)
 }
 
 // handleCodeSystemValidateCode handles GET/POST /fhir/r4/{tenant}/CodeSystem/$validate-code and /CodeSystem/{id}/$validate-code
@@ -1408,79 +832,16 @@ func (s *Server) handleCodeSystemLookup(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleCodeSystemValidateCode(w http.ResponseWriter, r *http.Request) {
 	tenant := r.PathValue("tenant")
 	csID := r.PathValue("id")
-	params, inlineRes := s.extractTerminologyParams(r, "CodeSystem")
-	systemURL := firstNonEmpty(params["url"], params["system"])
-	code := params["code"]
-	reqDisplay := params["display"]
+	req := s.extractTerminologyRequest(r, "CodeSystem")
+	systemURL := firstNonEmpty(req.Values["url"], req.Values["system"])
 
-	if code == "" {
-		writeOperationOutcome(w, http.StatusBadRequest, "required", "CodeSystem/$validate-code requires 'code' (or 'coding'/'codeableConcept') parameter")
+	ctx := withTxEvalContext(r.Context(), req.evalContext())
+	outParams, evalErr := s.evaluateValidateCode(ctx, tenant, "CodeSystem", csID, systemURL, req.InlineResource, req)
+	if evalErr != nil {
+		writeTxEvalError(w, r, evalErr)
 		return
 	}
-	if csID == "" && systemURL == "" && inlineRes == nil {
-		writeOperationOutcome(w, http.StatusBadRequest, "required", "CodeSystem/$validate-code requires 'url' (or 'system') parameter, instance id, or inline CodeSystem")
-		return
-	}
-
-	csConcepts, _, err := s.resolveCodeSystemConceptsWithInline(r.Context(), tenant, csID, systemURL, inlineRes)
-	var matched *terminologyConcept
-	if err == nil {
-		for i := range csConcepts {
-			c := &csConcepts[i]
-			if c.Code == code {
-				matched = c
-				break
-			}
-		}
-	}
-
-	if matched == nil && s.txClient != nil && csID == "" && inlineRes == nil && !s.isCompleteLocalCodeSystem(r.Context(), tenant, "", systemURL) {
-		txParams, txErr := s.txClient.ValidateCodeSystemCode(r.Context(), params, nil)
-		if txErr == nil && txParams != nil {
-			s.writeTerminologyResourceResponse(w, r, "Parameters", txParams)
-			return
-		}
-		if ue, ok := txclient.AsUpstreamError(txErr); !ok || !ue.IsTransient() || !s.txClient.FailOpen() || err != nil {
-			s.writeUpstreamTerminologyError(w, txErr)
-			return
-		}
-	}
-
-	if err != nil {
-		writeOperationOutcome(w, http.StatusNotFound, "not-found",
-			fmt.Sprintf("CodeSystem %q not found", firstNonEmpty(systemURL, csID)))
-		return
-	}
-
-	result := matched != nil
-	msg := ""
-	if matched != nil && reqDisplay != "" && matched.Display != "" && !strings.EqualFold(reqDisplay, matched.Display) {
-		result = false
-		msg = fmt.Sprintf("code %q is valid in CodeSystem %q, but display %q does not match expected %q", code, firstNonEmpty(matched.System, systemURL, csID), reqDisplay, matched.Display)
-	} else if matched == nil {
-		msg = fmt.Sprintf("code %q is not in CodeSystem %q", code, firstNonEmpty(systemURL, csID))
-	}
-
-	outParams := []map[string]any{
-		{"name": "result", "valueBoolean": result},
-		{"name": "code", "valueCode": code},
-	}
-	if matched != nil {
-		if sys := firstNonEmpty(matched.System, systemURL); sys != "" {
-			outParams = append(outParams, map[string]any{"name": "system", "valueUri": sys})
-		}
-		if matched.Display != "" {
-			outParams = append(outParams, map[string]any{"name": "display", "valueString": matched.Display})
-		}
-	}
-	if msg != "" {
-		outParams = append(outParams, map[string]any{"name": "message", "valueString": msg})
-	}
-
-	s.writeTerminologyResourceResponse(w, r, "Parameters", map[string]any{
-		"resourceType": "Parameters",
-		"parameter":    outParams,
-	})
+	s.writeTerminologyResourceResponse(w, r, "Parameters", outParams)
 }
 
 // handleCodeSystemSubsumes handles GET/POST /fhir/r4/{tenant}/CodeSystem/$subsumes and /CodeSystem/{id}/$subsumes
@@ -1488,50 +849,69 @@ func (s *Server) handleCodeSystemValidateCode(w http.ResponseWriter, r *http.Req
 func (s *Server) handleCodeSystemSubsumes(w http.ResponseWriter, r *http.Request) {
 	tenant := r.PathValue("tenant")
 	csID := r.PathValue("id")
-	params, inlineRes := s.extractTerminologyParams(r, "CodeSystem")
+	req := s.extractTerminologyRequest(r, "CodeSystem")
+	params := req.Values
+	inlineRes := req.InlineResource
 	systemURL := firstNonEmpty(params["system"], params["url"])
 	codeA := params["codeA"]
 	codeB := params["codeB"]
 
-	if codeA == "" || codeB == "" {
-		writeOperationOutcome(w, http.StatusBadRequest, "required", "CodeSystem/$subsumes requires 'codeA' and 'codeB' (or 'codingA' and 'codingB') parameters")
-		return
-	}
-	if csID == "" && systemURL == "" && inlineRes == nil {
-		writeOperationOutcome(w, http.StatusBadRequest, "required", "CodeSystem/$subsumes requires 'system' parameter or CodeSystem instance id")
-		return
-	}
-
-	csConcepts, _, err := s.resolveCodeSystemConceptsWithInline(r.Context(), tenant, csID, systemURL, inlineRes)
-	var foundA, foundB bool
-	if err == nil {
-		for _, c := range csConcepts {
-			if c.Code == codeA {
-				foundA = true
-			}
-			if c.Code == codeB {
-				foundB = true
-			}
+	if req.CodingA != nil && req.CodingB != nil {
+		sysA := strField(req.CodingA, "system")
+		sysB := strField(req.CodingB, "system")
+		if systemURL == "" {
+			systemURL = firstNonEmpty(sysA, sysB)
 		}
 	}
 
-	if s.txClient != nil && csID == "" && inlineRes == nil && !s.isCompleteLocalCodeSystem(r.Context(), tenant, "", systemURL) {
-		if err != nil || !foundA || !foundB || partialBuiltInCodeSystems[stripCanonicalVersion(systemURL)] {
-			txParams, txErr := s.txClient.Subsumes(r.Context(), params, nil)
+	if csID == "" && systemURL == "" && inlineRes == nil {
+		writeTxEvalError(w, r, &txEvalError{
+			HTTPStatus:  http.StatusBadRequest,
+			IssueCode:   "invalid",
+			TxIssueType: "invalid-data",
+			MessageID:   "SUBSUMPTION_NO_SYSTEM",
+			Message:     "CodeSystem/$subsumes requires 'system' parameter or CodeSystem instance id",
+		})
+		return
+	}
+	if codeA == "" || codeB == "" {
+		writeTxEvalError(w, r, &txEvalError{
+			HTTPStatus:  http.StatusBadRequest,
+			IssueCode:   "required",
+			TxIssueType: "invalid-data",
+			Message:     "CodeSystem/$subsumes requires 'codeA' and 'codeB' (or 'codingA' and 'codingB') parameters",
+		})
+		return
+	}
+
+	if ver := params["version"]; ver != "" && systemURL != "" && !strings.Contains(systemURL, "|") {
+		systemURL = systemURL + "|" + ver
+	}
+	ec := req.evalContext()
+	ctx := withTxEvalContext(r.Context(), ec)
+	csMeta, csConcepts, csErr := s.resolveCodeSystemFull(ctx, tenant, csID, systemURL, inlineRes)
+	var foundA, foundB bool
+	if csErr == nil {
+		_, foundA = codeExistsInCS(csConcepts, codeA, csMeta.isCaseSensitive())
+		_, foundB = codeExistsInCS(csConcepts, codeB, csMeta.isCaseSensitive())
+	}
+
+	if s.txClient != nil && csID == "" && inlineRes == nil && len(req.TxResources) == 0 && !s.isCompleteLocalCodeSystem(ctx, tenant, "", systemURL) {
+		if csErr != nil || !foundA || !foundB || partialBuiltInCodeSystems[stripCanonicalVersion(systemURL)] {
+			txParams, txErr := s.txClient.Subsumes(ctx, params, nil)
 			if txErr == nil && txParams != nil {
 				s.writeTerminologyResourceResponse(w, r, "Parameters", txParams)
 				return
 			}
-			if ue, ok := txclient.AsUpstreamError(txErr); !ok || !ue.IsTransient() || !s.txClient.FailOpen() || err != nil || !foundA || !foundB {
+			if ue, ok := txclient.AsUpstreamError(txErr); !ok || !ue.IsTransient() || !s.txClient.FailOpen() || csErr != nil || !foundA || !foundB {
 				s.writeUpstreamTerminologyError(w, txErr)
 				return
 			}
 		}
 	}
 
-	if err != nil {
-		writeOperationOutcome(w, http.StatusNotFound, "not-found",
-			fmt.Sprintf("CodeSystem %q not found", firstNonEmpty(systemURL, csID)))
+	if csErr != nil {
+		writeTxEvalError(w, r, csErr)
 		return
 	}
 	if !foundA || !foundB {
@@ -1539,14 +919,19 @@ func (s *Server) handleCodeSystemSubsumes(w http.ResponseWriter, r *http.Request
 		if foundA {
 			missing = codeB
 		}
-		writeOperationOutcome(w, http.StatusBadRequest, "code-invalid",
-			fmt.Sprintf("code %q is not valid in CodeSystem %q", missing, firstNonEmpty(systemURL, csID)))
+		writeTxEvalError(w, r, &txEvalError{
+			HTTPStatus:  http.StatusBadRequest,
+			IssueCode:   "code-invalid",
+			TxIssueType: "invalid-code",
+			MessageID:   "Unknown_Code_in_Version",
+			Message:     fmt.Sprintf("code %q is not valid in CodeSystem %q", missing, firstNonEmpty(csMeta.URL, systemURL, csID)),
+		})
 		return
 	}
 
 	parentsMap := buildCodeSystemParentsMap(csConcepts)
 	outcome := "not-subsumed"
-	if strings.EqualFold(codeA, codeB) {
+	if codeA == codeB || (!csMeta.isCaseSensitive() && strings.EqualFold(codeA, codeB)) {
 		outcome = "equivalent"
 	} else if codeIsAncestorOrEqual(codeA, codeB, parentsMap, false) {
 		outcome = "subsumes"
@@ -1665,279 +1050,13 @@ var builtInConceptMaps = []conceptMapEntry{
 	},
 }
 
-func extractEntriesFromConceptMapJSON(cmMap map[string]any) []conceptMapEntry {
-	var out []conceptMapEntry
-	mapURL, _ := cmMap["url"].(string)
-	groups, _ := cmMap["group"].([]any)
-	for _, rawG := range groups {
-		gm, ok := rawG.(map[string]any)
-		if !ok {
-			continue
-		}
-		srcSys, _ := gm["source"].(string)
-		tgtSys, _ := gm["target"].(string)
-		elements, _ := gm["element"].([]any)
-		for _, rawEl := range elements {
-			elm, ok := rawEl.(map[string]any)
-			if !ok {
-				continue
-			}
-			srcCode, _ := elm["code"].(string)
-			srcDisp, _ := elm["display"].(string)
-			targets, _ := elm["target"].([]any)
-			for _, rawTgt := range targets {
-				tm, ok := rawTgt.(map[string]any)
-				if !ok {
-					continue
-				}
-				tgtCode, _ := tm["code"].(string)
-				tgtDisp, _ := tm["display"].(string)
-				eq, _ := tm["equivalence"].(string)
-				if eq == "" {
-					eq = "equivalent"
-				}
-				if srcCode != "" && tgtCode != "" {
-					out = append(out, conceptMapEntry{
-						SourceSystem: srcSys,
-						SourceCode:   srcCode,
-						SourceDisp:   srcDisp,
-						TargetSystem: tgtSys,
-						TargetCode:   tgtCode,
-						TargetDisp:   tgtDisp,
-						Equivalence:  eq,
-						MapURL:       mapURL,
-					})
-				}
-			}
-		}
-	}
-	return out
-}
-
 // handleConceptMapTranslate handles GET/POST /fhir/r4/{tenant}/ConceptMap/$translate and /ConceptMap/{id}/$translate
 // per HL7 FHIR R4 OperationDefinition/ConceptMap-translate.
 func (s *Server) handleConceptMapTranslate(w http.ResponseWriter, r *http.Request) {
 	tenant := r.PathValue("tenant")
 	cmID := r.PathValue("id")
-	params, inlineCM := s.extractTerminologyParams(r, "ConceptMap")
-
-	cmURL := params["url"]
-	code := params["code"]
-	system := params["system"]
-	targetSystem := firstNonEmpty(params["targetsystem"], params["targetSystem"])
-	reverse := strings.EqualFold(params["reverse"], "true")
-
-	if code == "" {
-		writeOperationOutcome(w, http.StatusBadRequest, "required", "ConceptMap/$translate requires 'code' (or 'coding') parameter")
-		return
-	}
-
-	var candidateEntries []conceptMapEntry
-	foundExplicitMap := false
-
-	if inlineCM != nil {
-		candidateEntries = append(candidateEntries, extractEntriesFromConceptMapJSON(inlineCM)...)
-		foundExplicitMap = true
-	} else if cmID != "" && s.store != nil {
-		rec, err := s.store.ReadResourceWithMeta(r.Context(), tenant, "ConceptMap", cmID)
-		if err != nil {
-			if igMaps, explicit := s.lookupIGConceptMaps(cmID, ""); explicit && len(igMaps) > 0 {
-				for _, cmMap := range igMaps {
-					candidateEntries = append(candidateEntries, extractEntriesFromConceptMapJSON(cmMap)...)
-				}
-				foundExplicitMap = true
-			} else {
-				builtInCMByID := map[string]string{
-					"loinc-to-snomed":    "http://hl7.org/fhir/ConceptMap/cm-loinc-to-snomed",
-					"cm-loinc-to-snomed": "http://hl7.org/fhir/ConceptMap/cm-loinc-to-snomed",
-					"snomed-to-icd10":    "http://hl7.org/fhir/ConceptMap/cm-snomed-to-icd10",
-					"cm-snomed-to-icd10": "http://hl7.org/fhir/ConceptMap/cm-snomed-to-icd10",
-				}
-				if bURL, ok := builtInCMByID[strings.ToLower(strings.TrimSpace(cmID))]; ok {
-					cmURL = bURL
-				} else {
-					writeOperationOutcome(w, http.StatusNotFound, "not-found", fmt.Sprintf("ConceptMap/%s not found", cmID))
-					return
-				}
-			}
-		} else if cmMap, err := s.protoToFHIRMapWithMeta("ConceptMap", rec.ResourceProto, rec.ResVersion, rec.LastUpdated); err == nil {
-			candidateEntries = append(candidateEntries, extractEntriesFromConceptMapJSON(cmMap)...)
-			foundExplicitMap = true
-		}
-	} else if cmID != "" && s.store == nil {
-		if igMaps, explicit := s.lookupIGConceptMaps(cmID, ""); explicit && len(igMaps) > 0 {
-			for _, cmMap := range igMaps {
-				candidateEntries = append(candidateEntries, extractEntriesFromConceptMapJSON(cmMap)...)
-			}
-			foundExplicitMap = true
-		} else {
-			builtInCMByID := map[string]string{
-				"loinc-to-snomed":    "http://hl7.org/fhir/ConceptMap/cm-loinc-to-snomed",
-				"cm-loinc-to-snomed": "http://hl7.org/fhir/ConceptMap/cm-loinc-to-snomed",
-				"snomed-to-icd10":    "http://hl7.org/fhir/ConceptMap/cm-snomed-to-icd10",
-				"cm-snomed-to-icd10": "http://hl7.org/fhir/ConceptMap/cm-snomed-to-icd10",
-			}
-			if bURL, ok := builtInCMByID[strings.ToLower(strings.TrimSpace(cmID))]; ok {
-				cmURL = bURL
-			} else {
-				writeOperationOutcome(w, http.StatusNotFound, "not-found", fmt.Sprintf("ConceptMap/%s not found", cmID))
-				return
-			}
-		}
-	} else if cmURL != "" && s.store != nil {
-		lookupURL := cmURL
-		reqVersion := ""
-		if pipe := strings.IndexByte(lookupURL, '|'); pipe != -1 {
-			reqVersion = strings.TrimSpace(lookupURL[pipe+1:])
-			lookupURL = strings.TrimSpace(lookupURL[:pipe])
-		}
-		sr, err := s.store.Search(r.Context(), store.SearchParams{
-			TenantID: tenant,
-			ResType:  "ConceptMap",
-			URIs:     map[string]string{"url": lookupURL},
-			Count:    10,
-		})
-		if err != nil || len(sr.Matches) == 0 {
-			sr, err = s.store.Search(r.Context(), store.SearchParams{
-				TenantID: tenant,
-				ResType:  "ConceptMap",
-				Tokens:   map[string]string{"url": lookupURL},
-				Count:    10,
-			})
-		}
-		if err == nil && len(sr.Matches) > 0 {
-			for _, m := range sr.Matches {
-				if cmMap, err := s.protoToFHIRMapWithMeta("ConceptMap", m.ResourceProto, m.ResVersion, m.LastUpdated); err == nil {
-					mv, _ := cmMap["version"].(string)
-					if reqVersion == "" || strings.TrimSpace(mv) == "" || strings.TrimSpace(mv) == reqVersion {
-						candidateEntries = append(candidateEntries, extractEntriesFromConceptMapJSON(cmMap)...)
-						foundExplicitMap = true
-					}
-				}
-			}
-		}
-	}
-	if !foundExplicitMap && cmURL != "" {
-		if igMaps, explicit := s.lookupIGConceptMaps("", cmURL); explicit && len(igMaps) > 0 {
-			for _, cmMap := range igMaps {
-				candidateEntries = append(candidateEntries, extractEntriesFromConceptMapJSON(cmMap)...)
-			}
-			foundExplicitMap = true
-		}
-	}
-
-	if !foundExplicitMap {
-		if cmURL == "" {
-			if igMaps, _ := s.lookupIGConceptMaps("", ""); len(igMaps) > 0 {
-				for _, cmMap := range igMaps {
-					candidateEntries = append(candidateEntries, extractEntriesFromConceptMapJSON(cmMap)...)
-				}
-			}
-		}
-		// Also include any stored ConceptMaps in the tenant when translating by system/targetsystem,
-		// pre-filtering via spidx_uri (source-uri / target-uri) when available.
-		if cmURL == "" && s.store != nil {
-			uriFilters := map[string]string{}
-			if system != "" {
-				if reverse {
-					uriFilters["target-uri"] = system
-				} else {
-					uriFilters["source-uri"] = system
-				}
-			}
-			if targetSystem != "" {
-				if reverse {
-					uriFilters["source-uri"] = targetSystem
-				} else {
-					uriFilters["target-uri"] = targetSystem
-				}
-			}
-			var sr *store.SearchResults
-			var err error
-			if len(uriFilters) > 0 {
-				sr, err = s.store.Search(r.Context(), store.SearchParams{
-					TenantID: tenant,
-					ResType:  "ConceptMap",
-					URIs:     uriFilters,
-					Count:    100,
-				})
-			}
-			if sr == nil || err != nil || len(sr.Matches) == 0 {
-				sr, err = s.store.Search(r.Context(), store.SearchParams{
-					TenantID: tenant,
-					ResType:  "ConceptMap",
-					Count:    100,
-				})
-			}
-			if err == nil && sr != nil {
-				for _, m := range sr.Matches {
-					if cmMap, err := s.protoToFHIRMapWithMeta("ConceptMap", m.ResourceProto, m.ResVersion, m.LastUpdated); err == nil {
-						candidateEntries = append(candidateEntries, extractEntriesFromConceptMapJSON(cmMap)...)
-					}
-				}
-			}
-		}
-		for _, b := range builtInConceptMaps {
-			if cmURL == "" || strings.EqualFold(b.MapURL, cmURL) {
-				candidateEntries = append(candidateEntries, b)
-			}
-		}
-	}
-
-	var matchParts []map[string]any
-	for _, entry := range candidateEntries {
-		srcSys, srcCode := entry.SourceSystem, entry.SourceCode
-		tgtSys, tgtCode, tgtDisp := entry.TargetSystem, entry.TargetCode, entry.TargetDisp
-		if reverse {
-			srcSys, srcCode = entry.TargetSystem, entry.TargetCode
-			tgtSys, tgtCode, tgtDisp = entry.SourceSystem, entry.SourceCode, entry.SourceDisp
-		}
-		if !strings.EqualFold(srcCode, code) {
-			continue
-		}
-		if system != "" && srcSys != "" && !strings.EqualFold(srcSys, system) {
-			continue
-		}
-		if targetSystem != "" && tgtSys != "" && !strings.EqualFold(tgtSys, targetSystem) {
-			continue
-		}
-		conceptCoding := map[string]any{
-			"code": tgtCode,
-		}
-		if tgtSys != "" {
-			conceptCoding["system"] = tgtSys
-		}
-		if tgtDisp != "" {
-			conceptCoding["display"] = tgtDisp
-		}
-		parts := []map[string]any{
-			{"name": "equivalence", "valueCode": entry.Equivalence},
-			{"name": "concept", "valueCoding": conceptCoding},
-		}
-		if entry.MapURL != "" {
-			parts = append(parts, map[string]any{"name": "source", "valueUri": entry.MapURL})
-		}
-		matchParts = append(matchParts, map[string]any{
-			"name": "match",
-			"part": parts,
-		})
-	}
-
-	hasResult := len(matchParts) > 0
-	msg := fmt.Sprintf("No translation found for code %q", code)
-	if hasResult {
-		msg = fmt.Sprintf("%d match(es) found", len(matchParts))
-	}
-	outParams := []map[string]any{
-		{"name": "result", "valueBoolean": hasResult},
-		{"name": "message", "valueString": msg},
-	}
-	outParams = append(outParams, matchParts...)
-
-	s.writeTerminologyResourceResponse(w, r, "Parameters", map[string]any{
-		"resourceType": "Parameters",
-		"parameter":    outParams,
-	})
+	req := s.extractTerminologyRequest(r, "ConceptMap")
+	s.handleConceptMapTranslateFull(w, r, tenant, cmID, req)
 }
 
 // ExpandTerminologySearchParams resolves terminology-aware token search modifiers
@@ -2186,8 +1305,9 @@ type closureConceptEntry struct {
 }
 
 type closureTableState struct {
-	Version  int
-	Concepts []closureConceptEntry
+	Version     int
+	Concepts    []closureConceptEntry
+	TxResources []map[string]any
 }
 
 var (
@@ -2206,7 +1326,10 @@ func (s *Server) handleClosure(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	name := strings.TrimSpace(q.Get("name"))
 	reqVersion := strings.TrimSpace(q.Get("version"))
+	resetFlag := strings.EqualFold(strings.TrimSpace(q.Get("reset")), "true")
+	disposeFlag := strings.EqualFold(strings.TrimSpace(q.Get("dispose")), "true")
 	var inputConcepts []terminologyConcept
+	var closureTxResources []map[string]any
 
 	for _, rawC := range q["concept"] {
 		for part := range strings.SplitSeq(rawC, ",") {
@@ -2284,6 +1407,18 @@ func (s *Server) handleClosure(w http.ResponseWriter, r *http.Request) {
 								}
 							}
 						}
+					case "reset":
+						if bVal, ok := pm["valueBoolean"].(bool); ok {
+							resetFlag = bVal
+						}
+					case "dispose":
+						if bVal, ok := pm["valueBoolean"].(bool); ok {
+							disposeFlag = bVal
+						}
+					case "tx-resource":
+						if resMap, ok := pm["resource"].(map[string]any); ok {
+							closureTxResources = append(closureTxResources, resMap)
+						}
 					case "concept":
 						if cm, ok := pm["valueCoding"].(map[string]any); ok {
 							sys, _ := cm["system"].(string)
@@ -2320,10 +1455,30 @@ func (s *Server) handleClosure(w http.ResponseWriter, r *http.Request) {
 
 	tableKey := tenant + "/" + name
 	closureTablesMu.Lock()
+	if disposeFlag {
+		delete(closureTables, tableKey)
+		closureTablesMu.Unlock()
+		s.writeTerminologyResourceResponse(w, r, "ConceptMap", map[string]any{
+			"resourceType": "ConceptMap",
+			"id":           name,
+			"url":          fmt.Sprintf("http://flint.fhir.org/ConceptMap/%s", name),
+			"version":      "0",
+			"name":         name,
+			"status":       "active",
+			"experimental": true,
+			"date":         time.Now().UTC().Format(time.RFC3339),
+		})
+		return
+	}
 	state, exists := closureTables[tableKey]
-	if !exists {
-		state = &closureTableState{Version: 1}
+	if resetFlag {
+		state = &closureTableState{Version: 0, TxResources: closureTxResources}
 		closureTables[tableKey] = state
+	} else if !exists {
+		state = &closureTableState{Version: 1, TxResources: closureTxResources}
+		closureTables[tableKey] = state
+	} else if len(closureTxResources) > 0 {
+		state.TxResources = append(state.TxResources, closureTxResources...)
 	}
 
 	minVersionFilter := 0
@@ -2341,8 +1496,24 @@ func (s *Server) handleClosure(w http.ResponseWriter, r *http.Request) {
 			minVersionFilter = vNum + 1
 		}
 	} else if len(inputConcepts) > 0 {
-		state.Version++
-		minVersionFilter = state.Version
+		hasNewConcept := false
+		for _, ic := range inputConcepts {
+			found := false
+			for i := range state.Concepts {
+				if strings.EqualFold(state.Concepts[i].System, ic.System) && strings.EqualFold(state.Concepts[i].Code, ic.Code) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				hasNewConcept = true
+				break
+			}
+		}
+		if hasNewConcept {
+			state.Version++
+			minVersionFilter = state.Version
+		}
 	}
 
 	curVersion := state.Version
@@ -2351,10 +1522,6 @@ func (s *Server) handleClosure(w http.ResponseWriter, r *http.Request) {
 		for i := range state.Concepts {
 			if strings.EqualFold(state.Concepts[i].System, ic.System) && strings.EqualFold(state.Concepts[i].Code, ic.Code) {
 				alreadyPresent = true
-				if reqVersion == "" {
-					// Include pairs involving re-submitted concepts in this delta response
-					state.Concepts[i].AddedAtVersion = curVersion
-				}
 				break
 			}
 		}
@@ -2370,6 +1537,7 @@ func (s *Server) handleClosure(w http.ResponseWriter, r *http.Request) {
 
 	snapshot := make([]closureConceptEntry, len(state.Concepts))
 	copy(snapshot, state.Concepts)
+	tableTxRes := append([]map[string]any(nil), state.TxResources...)
 	closureTablesMu.Unlock()
 
 	// Group snapshot concepts by system and compute subsumption pairs
@@ -2382,13 +1550,21 @@ func (s *Server) handleClosure(w http.ResponseWriter, r *http.Request) {
 		bySystem[c.System] = append(bySystem[c.System], c)
 	}
 
+	closureCtx := r.Context()
+	if len(tableTxRes) > 0 {
+		closureCtx = withTxEvalContext(closureCtx, &txEvalContext{
+			TxResources: tableTxRes,
+			ContainedVS: make(map[string]map[string]any),
+			VisitedVS:   make(map[string]bool),
+		})
+	}
 	groups := make([]map[string]any, 0, len(systemOrder))
 	for _, sys := range systemOrder {
 		entries := bySystem[sys]
 		if len(entries) == 0 || minVersionFilter == 0 {
 			continue
 		}
-		csConcepts, _, err := s.resolveCodeSystemConcepts(r.Context(), tenant, "", sys)
+		csConcepts, _, err := s.resolveCodeSystemConcepts(closureCtx, tenant, "", sys)
 		if err != nil || len(csConcepts) == 0 {
 			continue
 		}
@@ -2416,12 +1592,6 @@ func (s *Server) handleClosure(w http.ResponseWriter, r *http.Request) {
 					targets = append(targets, map[string]any{
 						"code":        tgt.Code,
 						"equivalence": "subsumes",
-					})
-				} else if codeIsAncestorOrEqual(src.Code, tgt.Code, parentsMap, false) {
-					// src is an ancestor of tgt -> src specializes / subsumes tgt
-					targets = append(targets, map[string]any{
-						"code":        tgt.Code,
-						"equivalence": "specializes",
 					})
 				}
 			}
@@ -2454,7 +1624,9 @@ func (s *Server) handleClosure(w http.ResponseWriter, r *http.Request) {
 		"status":       "active",
 		"experimental": true,
 		"date":         time.Now().UTC().Format(time.RFC3339),
-		"group":        groups,
+	}
+	if len(groups) > 0 {
+		out["group"] = groups
 	}
 
 	s.writeTerminologyResourceResponse(w, r, "ConceptMap", out)

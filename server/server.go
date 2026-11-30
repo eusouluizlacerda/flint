@@ -526,6 +526,10 @@ func (s *Server) buildFHIRRouter() http.Handler {
 	mux.HandleFunc("POST /fhir/r4/{tenant}/$diff", s.handleDiff)
 	mux.HandleFunc("POST /fhir/r4/{tenant}/{resourceType}/$diff", s.handleDiff)
 	mux.HandleFunc("POST /fhir/r4/{tenant}/$closure", s.handleClosure)
+	mux.HandleFunc("GET /fhir/r4/$versions", s.handleVersions)
+	mux.HandleFunc("POST /fhir/r4/$versions", s.handleVersions)
+	mux.HandleFunc("GET /fhir/r4/{tenant}/$versions", s.handleVersions)
+	mux.HandleFunc("POST /fhir/r4/{tenant}/$versions", s.handleVersions)
 	mux.HandleFunc("GET /fhir/r4/{tenant}/$data-requirements", s.handleDataRequirements)
 	mux.HandleFunc("POST /fhir/r4/{tenant}/$data-requirements", s.handleDataRequirements)
 	mux.HandleFunc("GET /fhir/r4/{tenant}/$fhirpath", s.handleFHIRPath)
@@ -761,6 +765,11 @@ func (s *Server) buildFHIRRouter() http.Handler {
 					s.handleValueSetValidateCode(w, r)
 					return
 				}
+				if strings.EqualFold(parts[3], "ValueSet") && parts[4] == "$batch-validate-code" {
+					r.SetPathValue("tenant", parts[2])
+					s.handleValueSetBatchValidateCode(w, r)
+					return
+				}
 				if strings.EqualFold(parts[3], "CodeSystem") && parts[4] == "$lookup" {
 					r.SetPathValue("tenant", parts[2])
 					s.handleCodeSystemLookup(w, r)
@@ -769,6 +778,11 @@ func (s *Server) buildFHIRRouter() http.Handler {
 				if strings.EqualFold(parts[3], "CodeSystem") && parts[4] == "$validate-code" {
 					r.SetPathValue("tenant", parts[2])
 					s.handleCodeSystemValidateCode(w, r)
+					return
+				}
+				if strings.EqualFold(parts[3], "CodeSystem") && parts[4] == "$batch-validate-code" {
+					r.SetPathValue("tenant", parts[2])
+					s.handleCodeSystemBatchValidateCode(w, r)
 					return
 				}
 				if strings.EqualFold(parts[3], "CodeSystem") && parts[4] == "$subsumes" {
@@ -2963,6 +2977,12 @@ func (s *Server) buildFHIRRouter() http.Handler {
 					s.handleValueSetValidateCode(w, r)
 					return
 				}
+				if strings.EqualFold(parts[3], "ValueSet") && parts[5] == "$batch-validate-code" {
+					r.SetPathValue("tenant", parts[2])
+					r.SetPathValue("id", parts[4])
+					s.handleValueSetBatchValidateCode(w, r)
+					return
+				}
 				if strings.EqualFold(parts[3], "CodeSystem") && parts[5] == "$lookup" {
 					r.SetPathValue("tenant", parts[2])
 					r.SetPathValue("id", parts[4])
@@ -2973,6 +2993,12 @@ func (s *Server) buildFHIRRouter() http.Handler {
 					r.SetPathValue("tenant", parts[2])
 					r.SetPathValue("id", parts[4])
 					s.handleCodeSystemValidateCode(w, r)
+					return
+				}
+				if strings.EqualFold(parts[3], "CodeSystem") && parts[5] == "$batch-validate-code" {
+					r.SetPathValue("tenant", parts[2])
+					r.SetPathValue("id", parts[4])
+					s.handleCodeSystemBatchValidateCode(w, r)
 					return
 				}
 				if strings.EqualFold(parts[3], "CodeSystem") && parts[5] == "$subsumes" {
@@ -6751,10 +6777,88 @@ func usCoreSupportedProfiles(rt string) []string {
 	}
 }
 
-// handleMetadata returns the FHIR CapabilityStatement.
+// handleMetadata returns the FHIR CapabilityStatement or, when mode=terminology, TerminologyCapabilities.
 func (s *Server) handleMetadata(w http.ResponseWriter, r *http.Request) {
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("mode")), "terminology") {
+		tc := s.buildTerminologyCapabilities(r)
+		s.writeTerminologyResourceResponse(w, r, "TerminologyCapabilities", tc)
+		return
+	}
 	cap := s.buildCapabilityStatement(r)
 	s.writeTerminologyResourceResponse(w, r, "CapabilityStatement", cap)
+}
+
+// handleVersions implements $versions reporting supported FHIR versions per HL7 TX ecosystem.
+func (s *Server) handleVersions(w http.ResponseWriter, r *http.Request) {
+	out := map[string]any{
+		"resourceType": "Parameters",
+		"parameter": []map[string]any{
+			{"name": "version", "valueCode": "4.0"},
+			{"name": "default", "valueCode": "4.0"},
+		},
+	}
+	s.writeTerminologyResourceResponse(w, r, "Parameters", out)
+}
+
+func (s *Server) buildTerminologyCapabilities(r *http.Request) map[string]any {
+	tenant := ""
+	if r != nil {
+		tenant = strings.TrimSpace(r.PathValue("tenant"))
+	}
+	if tenant == "" {
+		tenant = "demo"
+	}
+	implURL := strings.TrimRight(requestBaseURL(r), "/")
+	if implURL == "" {
+		implURL = "https://flint-fhir.io"
+	}
+	implURL += "/fhir/r4/" + tenant
+
+	return map[string]any{
+		"resourceType": "TerminologyCapabilities",
+		"url":          implURL + "/metadata?mode=terminology",
+		"version":      Version,
+		"name":         "FlintTerminologyCapabilities",
+		"title":        "Flint FHIR R4 Terminology Capabilities",
+		"status":       "active",
+		"date":         serviceBaseURLTimestamp,
+		"kind":         "instance",
+		"software": map[string]any{
+			"name":        "Flint FHIR Server",
+			"version":     Version,
+			"releaseDate": serviceBaseURLTimestamp,
+		},
+		"implementation": map[string]any{
+			"description": "Flint FHIR R4 Terminology Server",
+			"url":         implURL,
+		},
+		"codeSearch": "all",
+		"expansion": map[string]any{
+			"hierarchical": true,
+			"paging":       true,
+			"incomplete":   false,
+			"parameter": []map[string]any{
+				{"name": "activeOnly"},
+				{"name": "check-system-version"},
+				{"name": "count"},
+				{"name": "displayLanguage"},
+				{"name": "excludeNested"},
+				{"name": "force-system-version"},
+				{"name": "includeDefinition"},
+				{"name": "includeDesignations"},
+				{"name": "offset"},
+				{"name": "property"},
+				{"name": "system-version"},
+				{"name": "tx-resource"},
+			},
+		},
+		"validateCode": map[string]any{
+			"translations": false,
+		},
+		"closure": map[string]any{
+			"translation": false,
+		},
+	}
 }
 
 func (s *Server) buildCapabilityStatement(r *http.Request) map[string]any {
@@ -7650,6 +7754,10 @@ func (s *Server) buildCapabilityStatement(r *http.Request) map[string]any {
 					"name":       "validate-code",
 					"definition": "http://hl7.org/fhir/OperationDefinition/ValueSet-validate-code",
 				},
+				{
+					"name":       "batch-validate-code",
+					"definition": "http://hl7.org/fhir/uv/tx-ecosystem/OperationDefinition/ValueSet-batch-validate-code",
+				},
 			}
 		case "CodeSystem":
 			entry["operation"] = []map[string]string{
@@ -7660,6 +7768,10 @@ func (s *Server) buildCapabilityStatement(r *http.Request) map[string]any {
 				{
 					"name":       "validate-code",
 					"definition": "http://hl7.org/fhir/OperationDefinition/CodeSystem-validate-code",
+				},
+				{
+					"name":       "batch-validate-code",
+					"definition": "http://hl7.org/fhir/uv/tx-ecosystem/OperationDefinition/CodeSystem-batch-validate-code",
 				},
 				{
 					"name":       "subsumes",
@@ -8073,15 +8185,48 @@ func (s *Server) buildCapabilityStatement(r *http.Request) map[string]any {
 
 	cap := map[string]any{
 		"resourceType": "CapabilityStatement",
-		"status":       "active",
-		"date":         serviceBaseURLTimestamp,
-		"kind":         "instance",
-		"fhirVersion":  "4.0.1",
+		"extension": []map[string]any{
+			{
+				"url": "http://hl7.org/fhir/uv/application-feature/StructureDefinition/feature",
+				"extension": []map[string]any{
+					{
+						"url":            "definition",
+						"valueCanonical": "http://hl7.org/fhir/uv/tx-tests/FeatureDefinition/test-version",
+					},
+					{
+						"url":       "value",
+						"valueCode": "1.9.3",
+					},
+				},
+			},
+			{
+				"url": "http://hl7.org/fhir/uv/application-feature/StructureDefinition/feature",
+				"extension": []map[string]any{
+					{
+						"url":            "definition",
+						"valueCanonical": "http://hl7.org/fhir/uv/tx-ecosystem/FeatureDefinition/CodeSystemAsParameter",
+					},
+					{
+						"url":          "value",
+						"valueBoolean": true,
+					},
+				},
+			},
+		},
+		"url":         implURL + "/metadata",
+		"version":     Version,
+		"name":        "FlintFHIRServer",
+		"title":       "Flint FHIR R4 Server",
+		"status":      "active",
+		"date":        serviceBaseURLTimestamp,
+		"kind":        "instance",
+		"fhirVersion": "4.0.1",
 		"implementation": map[string]any{
 			"description": "Flint FHIR R4 Server",
 			"url":         implURL,
 		},
 		"instantiates": []string{
+			"http://hl7.org/fhir/CapabilityStatement/terminology-server",
 			"http://hl7.org/fhir/us/core/CapabilityStatement/us-core-server",
 			"http://hl7.org/fhir/uv/ipa/CapabilityStatement/ipa-server",
 			"http://hl7.org/fhir/uv/ips/CapabilityStatement/ips-server",
@@ -8098,10 +8243,11 @@ func (s *Server) buildCapabilityStatement(r *http.Request) map[string]any {
 			"http://hl7.org/fhir/us/us-quality-core/CapabilityStatement/us-quality-core-server",
 		},
 		"format":      []string{"json", "application/fhir+json", "xml", "application/fhir+xml", "application/xml", "text/xml", "application/fhir+ndjson", "application/x-protobuf", "application/fhir+protobuf"},
-		"patchFormat": []string{"application/json-patch+json", "application/merge-patch+json", "application/fhir+json", "application/fhir+xml", "application/x-protobuf", "application/fhir+protobuf"},
+		"patchFormat": []string{"application/json-patch+json", "application/fhir+json", "application/fhir+xml"},
 		"software": map[string]any{
-			"name":    "Flint FHIR Server",
-			"version": Version,
+			"name":        "Flint FHIR Server",
+			"version":     Version,
+			"releaseDate": serviceBaseURLTimestamp,
 		},
 		"rest": []map[string]any{
 			{
@@ -8267,6 +8413,10 @@ func (s *Server) buildCapabilityStatement(r *http.Request) map[string]any {
 					{
 						"name":       "closure",
 						"definition": "http://hl7.org/fhir/OperationDefinition/ConceptMap-closure",
+					},
+					{
+						"name":       "versions",
+						"definition": "http://hl7.org/fhir/OperationDefinition/CapabilityStatement-versions",
 					},
 					{
 						"name":       "data-requirements",

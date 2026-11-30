@@ -1220,6 +1220,29 @@ func (s *Server) BuildOpenAPISpec(tenant string) map[string]any {
 				},
 			},
 		},
+		"/ValueSet/$batch-validate-code": map[string]any{
+			"post": map[string]any{
+				"tags":        []string{"Terminology Services"},
+				"summary":     "Batch validate coded concepts against a FHIR R4 ValueSet (POST Parameters)",
+				"operationId": "batchValidateCodeValueSetPost",
+				"responses": map[string]any{
+					"200": map[string]any{"description": "FHIR Parameters containing per-coding validation results"},
+				},
+			},
+		},
+		"/ValueSet/{id}/$batch-validate-code": map[string]any{
+			"post": map[string]any{
+				"tags":        []string{"Terminology Services"},
+				"summary":     "Batch validate coded concepts against ValueSet/{id} (POST Parameters)",
+				"operationId": "batchValidateCodeValueSetByIdPost",
+				"parameters": []map[string]any{
+					{"name": "id", "in": "path", "required": true, "schema": map[string]any{"type": "string"}},
+				},
+				"responses": map[string]any{
+					"200": map[string]any{"description": "FHIR Parameters containing per-coding validation results"},
+				},
+			},
+		},
 		"/CodeSystem/$lookup": map[string]any{
 			"get": map[string]any{
 				"tags":        []string{"Terminology Services"},
@@ -1314,6 +1337,29 @@ func (s *Server) BuildOpenAPISpec(tenant string) map[string]any {
 				},
 				"responses": map[string]any{
 					"200": map[string]any{"description": "FHIR Parameters (result, message, display)"},
+				},
+			},
+		},
+		"/CodeSystem/$batch-validate-code": map[string]any{
+			"post": map[string]any{
+				"tags":        []string{"Terminology Services"},
+				"summary":     "Batch validate coded concepts against a FHIR R4 CodeSystem (POST Parameters)",
+				"operationId": "batchValidateCodeCodeSystemPost",
+				"responses": map[string]any{
+					"200": map[string]any{"description": "FHIR Parameters containing per-coding validation results"},
+				},
+			},
+		},
+		"/CodeSystem/{id}/$batch-validate-code": map[string]any{
+			"post": map[string]any{
+				"tags":        []string{"Terminology Services"},
+				"summary":     "Batch validate coded concepts against CodeSystem/{id} (POST Parameters)",
+				"operationId": "batchValidateCodeCodeSystemByIdPost",
+				"parameters": []map[string]any{
+					{"name": "id", "in": "path", "required": true, "schema": map[string]any{"type": "string"}},
+				},
+				"responses": map[string]any{
+					"200": map[string]any{"description": "FHIR Parameters containing per-coding validation results"},
 				},
 			},
 		},
@@ -2842,6 +2888,24 @@ func (s *Server) BuildOpenAPISpec(tenant string) map[string]any {
 				},
 				"responses": map[string]any{
 					"200": map[string]any{"description": "FHIR AuditEvent resource"},
+				},
+			},
+		},
+		"/$versions": map[string]any{
+			"get": map[string]any{
+				"tags":        []string{"Terminology"},
+				"summary":     "HL7 FHIR R4 Terminology Service Versions ($versions)",
+				"operationId": "terminologyVersionsGet",
+				"responses": map[string]any{
+					"200": map[string]any{"description": "Parameters listing supported FHIR terminology versions"},
+				},
+			},
+			"post": map[string]any{
+				"tags":        []string{"Terminology"},
+				"summary":     "HL7 FHIR R4 Terminology Service Versions ($versions)",
+				"operationId": "terminologyVersionsPost",
+				"responses": map[string]any{
+					"200": map[string]any{"description": "Parameters listing supported FHIR terminology versions"},
 				},
 			},
 		},
