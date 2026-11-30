@@ -64,7 +64,7 @@ func runVendoredTestScriptCorpusOnStore(t *testing.T, backendName string, st sto
 			scriptFiles = append(scriptFiles, ent.Name())
 		}
 	}
-	require.GreaterOrEqual(t, len(scriptFiles), 8, "expected >= 8 vendored R4 TestScript suites")
+	require.GreaterOrEqual(t, len(scriptFiles), 12, "expected >= 12 vendored R4 TestScript suites")
 
 	for idx, sf := range scriptFiles {
 		t.Run(sf, func(t *testing.T) {

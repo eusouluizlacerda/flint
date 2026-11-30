@@ -1,0 +1,191 @@
+{
+  "resourceType": "TestScript",
+  "id": "ts-09-touchstone-fhir401-basic-crud-search",
+  "url": "http://flint.fhir.org/TestScript/ts-09-touchstone-fhir401-basic-crud-search",
+  "version": "0.7.3",
+  "name": "AEGISTouchstoneFHIR401BasicCRUDSearchHistory",
+  "title": "AEGIS Touchstone FHIR4-0-1-Basic: Capabilities, CRUD Lifecycle, VRead, History, Search Modifiers & Delete/Gone",
+  "status": "active",
+  "contained": [
+    {
+      "resourceType": "Patient",
+      "id": "pat-basic-v1",
+      "active": true,
+      "gender": "male",
+      "birthDate": "1978-04-19",
+      "identifier": [
+        {"system": "http://flint.fhir.org/sid/touchstone-mrn", "value": "TS09-PAT-001"}
+      ],
+      "name": [
+        {"use": "official", "family": "TouchstoneInitial", "given": ["Arthur"]}
+      ]
+    },
+    {
+      "resourceType": "Patient",
+      "id": "pat-basic-v2",
+      "active": true,
+      "gender": "male",
+      "birthDate": "1978-04-19",
+      "identifier": [
+        {"system": "http://flint.fhir.org/sid/touchstone-mrn", "value": "TS09-PAT-001"}
+      ],
+      "name": [
+        {"use": "official", "family": "TouchstoneUpdated", "given": ["Arthur", "Pendragon"]}
+      ]
+    }
+  ],
+  "fixture": [
+    {"id": "fx-pat-v1", "autocreate": false, "autodelete": false, "resource": {"reference": "#pat-basic-v1"}},
+    {"id": "fx-pat-v2", "autocreate": false, "autodelete": false, "resource": {"reference": "#pat-basic-v2"}}
+  ],
+  "variable": [
+    {"name": "patId", "expression": "Patient.id", "sourceId": "resp-pat-create"}
+  ],
+  "setup": {
+    "action": [
+      {
+        "operation": {
+          "type": {"system": "http://terminology.hl7.org/CodeSystem/testscript-operation-codes", "code": "capabilities"},
+          "accept": "json",
+          "encodeRequestUrl": true,
+          "responseId": "resp-cap"
+        }
+      },
+      {"assert": {"response": "okay", "warningOnly": false}},
+      {"assert": {"resource": "CapabilityStatement", "warningOnly": false}},
+      {"assert": {"expression": "CapabilityStatement.fhirVersion", "operator": "equals", "value": "4.0.1", "warningOnly": false}}
+    ]
+  },
+  "test": [
+    {
+      "name": "01-CreateReadUpdateVReadHistory",
+      "description": "Touchstone FHIR4-0-1-Basic: Create Patient, verify Location/ETag, Read, Update v2, VRead v1 & v2, and instance History.",
+      "action": [
+        {
+          "operation": {
+            "type": {"system": "http://terminology.hl7.org/CodeSystem/testscript-operation-codes", "code": "create"},
+            "resource": "Patient",
+            "accept": "json",
+            "contentType": "json",
+            "encodeRequestUrl": true,
+            "responseId": "resp-pat-create",
+            "sourceId": "fx-pat-v1"
+          }
+        },
+        {"assert": {"response": "created", "warningOnly": false}},
+        {"assert": {"headerField": "Location", "operator": "notEmpty", "warningOnly": false}},
+        {"assert": {"headerField": "ETag", "operator": "notEmpty", "warningOnly": false}},
+        {
+          "operation": {
+            "type": {"system": "http://terminology.hl7.org/CodeSystem/testscript-operation-codes", "code": "read"},
+            "resource": "Patient",
+            "accept": "json",
+            "encodeRequestUrl": true,
+            "targetId": "resp-pat-create"
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"resource": "Patient", "warningOnly": false}},
+        {"assert": {"expression": "Patient.name[0].family", "operator": "equals", "value": "TouchstoneInitial", "warningOnly": false}},
+        {
+          "operation": {
+            "type": {"system": "http://terminology.hl7.org/CodeSystem/testscript-operation-codes", "code": "update"},
+            "resource": "Patient",
+            "accept": "json",
+            "contentType": "json",
+            "encodeRequestUrl": true,
+            "sourceId": "fx-pat-v2",
+            "targetId": "resp-pat-create"
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"resource": "Patient", "warningOnly": false}},
+        {"assert": {"expression": "Patient.meta.versionId", "operator": "equals", "value": "2", "warningOnly": false}},
+        {
+          "operation": {
+            "type": {"system": "http://terminology.hl7.org/CodeSystem/testscript-operation-codes", "code": "vread"},
+            "accept": "json",
+            "encodeRequestUrl": true,
+            "url": "Patient/${patId}/_history/1"
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"resource": "Patient", "warningOnly": false}},
+        {"assert": {"expression": "Patient.name[0].family", "operator": "equals", "value": "TouchstoneInitial", "warningOnly": false}},
+        {
+          "operation": {
+            "type": {"system": "http://terminology.hl7.org/CodeSystem/testscript-operation-codes", "code": "vread"},
+            "accept": "json",
+            "encodeRequestUrl": true,
+            "url": "Patient/${patId}/_history/2"
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"resource": "Patient", "warningOnly": false}},
+        {"assert": {"expression": "Patient.name[0].family", "operator": "equals", "value": "TouchstoneUpdated", "warningOnly": false}},
+        {
+          "operation": {
+            "type": {"system": "http://terminology.hl7.org/CodeSystem/testscript-operation-codes", "code": "history"},
+            "resource": "Patient",
+            "accept": "json",
+            "encodeRequestUrl": true,
+            "targetId": "resp-pat-create"
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"resource": "Bundle", "warningOnly": false}},
+        {"assert": {"expression": "Bundle.type", "operator": "equals", "value": "history", "warningOnly": false}},
+        {"assert": {"expression": "Bundle.total", "operator": "greaterThan", "value": "1", "warningOnly": false}}
+      ]
+    },
+    {
+      "name": "02-SearchSummaryElementsAndDeleteGone",
+      "description": "Touchstone FHIR4-0-1-Basic: Search _summary=count & _elements=id,name, Delete Patient, and verify 410 Gone on read.",
+      "action": [
+        {
+          "operation": {
+            "type": {"system": "http://terminology.hl7.org/CodeSystem/testscript-operation-codes", "code": "search"},
+            "resource": "Patient",
+            "accept": "json",
+            "encodeRequestUrl": true,
+            "params": "family=TouchstoneUpdated&_summary=count"
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"resource": "Bundle", "warningOnly": false}},
+        {"assert": {"expression": "Bundle.total", "operator": "equals", "value": "1", "warningOnly": false}},
+        {
+          "operation": {
+            "type": {"system": "http://terminology.hl7.org/CodeSystem/testscript-operation-codes", "code": "search"},
+            "resource": "Patient",
+            "accept": "json",
+            "encodeRequestUrl": true,
+            "params": "_id=${patId}&_elements=id,name"
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"resource": "Bundle", "warningOnly": false}},
+        {"assert": {"expression": "Bundle.entry[0].resource.name[0].family", "operator": "equals", "value": "TouchstoneUpdated", "warningOnly": false}},
+        {
+          "operation": {
+            "type": {"system": "http://terminology.hl7.org/CodeSystem/testscript-operation-codes", "code": "delete"},
+            "resource": "Patient",
+            "encodeRequestUrl": true,
+            "targetId": "resp-pat-create"
+          }
+        },
+        {"assert": {"responseCode": "200,204", "warningOnly": false}},
+        {
+          "operation": {
+            "type": {"system": "http://terminology.hl7.org/CodeSystem/testscript-operation-codes", "code": "read"},
+            "resource": "Patient",
+            "accept": "json",
+            "encodeRequestUrl": true,
+            "targetId": "resp-pat-create"
+          }
+        },
+        {"assert": {"response": "gone", "warningOnly": false}}
+      ]
+    }
+  ]
+}
