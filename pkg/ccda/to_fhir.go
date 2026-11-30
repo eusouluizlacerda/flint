@@ -257,7 +257,7 @@ func DocumentToFHIR(doc *ClinicalDocument, rawXML []byte, opts ImportOptions) (*
 	}
 	if b.isDocument {
 		b.entries[0] = map[string]any{
-			"fullUrl":  "Composition/" + compID,
+			"fullUrl":  "https://flint.fhir/r4/Composition/" + compID,
 			"resource": compMap,
 		}
 		b.counts["Composition"]++
@@ -385,7 +385,7 @@ func (b *fhirBuilder) upsertNoTarget(resType, id string, res map[string]any) {
 func (b *fhirBuilder) upsertInternal(resType, id string, res map[string]any, track bool) {
 	ref := resType + "/" + id
 	entry := map[string]any{
-		"fullUrl":  ref,
+		"fullUrl":  "https://flint.fhir/r4/" + ref,
 		"resource": res,
 	}
 	if !b.isDocument {
@@ -585,18 +585,7 @@ func (b *fhirBuilder) mapSectionEntries(
 						orgEff = dt
 					}
 				}
-				for cIdx, comp := range entry.Organizer.Components {
-					if comp.Observation != nil && comp.Observation.NullFlavor == "" {
-						oID, oMap := mapObservation(comp.Observation, patID, headerEncID, "vital-signs", seqKey+fmt.Sprintf("-v%d", cIdx+1))
-						if oMap != nil {
-							if _, hasEff := oMap["effectiveDateTime"]; !hasEff && orgEff != "" {
-								oMap["effectiveDateTime"] = orgEff
-							}
-							b.upsert("Observation", oID, oMap)
-							refs = append(refs, map[string]any{"reference": "Observation/" + oID})
-						}
-					}
-				}
+				refs = append(refs, b.mapVitalOrganizerComponents(entry.Organizer, patID, headerEncID, orgEff, seqKey)...)
 			} else if entry.Observation != nil && entry.Observation.NullFlavor == "" {
 				oID, oMap := mapObservation(entry.Observation, patID, headerEncID, "vital-signs", seqKey)
 				if oMap != nil {
@@ -641,7 +630,7 @@ func mapPatientRole(pr PatientRole, orgID string, fallbackKey string) (string, m
 			continue
 		}
 		if val == "" {
-			val = root
+			val = normalizeRFC3986Value(root)
 			root = "urn:ietf:rfc:3986"
 		}
 		sys := OIDToFHIRSystem(root)
@@ -789,6 +778,7 @@ func mapPersonToPractitioner(aa *AssignedAuthor, seq int) (string, map[string]an
 		sys := OIDToFHIRSystem(id.Root)
 		if id.Extension == "" {
 			sys = "urn:ietf:rfc:3986"
+			val = normalizeRFC3986Value(val)
 		}
 		ids = append(ids, map[string]any{"system": sys, "value": val})
 		keyParts = append(keyParts, sys+"|"+val)
@@ -850,6 +840,7 @@ func mapOrganization(org *Organization, prefix string) (string, map[string]any) 
 		sys := OIDToFHIRSystem(id.Root)
 		if id.Extension == "" {
 			sys = "urn:ietf:rfc:3986"
+			val = normalizeRFC3986Value(val)
 		}
 		ids = append(ids, map[string]any{"system": sys, "value": val})
 		keyParts = append(keyParts, sys+"|"+val)
@@ -1357,15 +1348,9 @@ func mapObservation(obs *Observation, patID, encID, categoryCode, seqKey string)
 		"resourceType": "Observation",
 		"id":           obsID,
 		"status":       status,
-		"category": []any{
-			map[string]any{
-				"coding": []any{
-					map[string]any{"system": "http://terminology.hl7.org/CodeSystem/observation-category", "code": categoryCode},
-				},
-			},
-		},
-		"code":    codeCC,
-		"subject": map[string]any{"reference": "Patient/" + patID},
+		"category":     buildObsCategories(categoryCode, obs.Code.Code),
+		"code":         codeCC,
+		"subject":      map[string]any{"reference": "Patient/" + patID},
 	}
 	if encID != "" {
 		out["encounter"] = map[string]any{"reference": "Encounter/" + encID}
@@ -1938,4 +1923,163 @@ func firstStr(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+func normalizeRFC3986Value(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "urn:flint:ccda:id:unknown"
+	}
+	if strings.Contains(s, ":") {
+		return s
+	}
+	if isOID(s) {
+		return "urn:oid:" + s
+	}
+	if len(s) == 36 && s[8] == '-' && s[13] == '-' && s[18] == '-' && s[23] == '-' {
+		return "urn:uuid:" + strings.ToLower(s)
+	}
+	return "urn:flint:ccda:id:" + sanitizeSlug(s)
+}
+
+func buildObsCategories(categoryCode, loincCode string) []any {
+	cats := []any{
+		map[string]any{
+			"coding": []any{
+				map[string]any{"system": "http://terminology.hl7.org/CodeSystem/observation-category", "code": categoryCode},
+			},
+		},
+	}
+	if categoryCode != "vital-signs" && vitalSignLOINCs[strings.TrimSpace(loincCode)] {
+		cats = append(cats, map[string]any{
+			"coding": []any{
+				map[string]any{"system": "http://terminology.hl7.org/CodeSystem/observation-category", "code": "vital-signs"},
+			},
+		})
+	}
+	return cats
+}
+
+func obsCodingCode(obsMap map[string]any) string {
+	cc, _ := obsMap["code"].(map[string]any)
+	codings, _ := cc["coding"].([]any)
+	if len(codings) == 0 {
+		return ""
+	}
+	c0, _ := codings[0].(map[string]any)
+	s, _ := c0["code"].(string)
+	return strings.TrimSpace(s)
+}
+
+func toBPComponent(obsMap map[string]any) map[string]any {
+	comp := map[string]any{"code": obsMap["code"]}
+	if vq, ok := obsMap["valueQuantity"]; ok {
+		comp["valueQuantity"] = vq
+	} else if dar, ok := obsMap["dataAbsentReason"]; ok {
+		comp["dataAbsentReason"] = dar
+	}
+	return comp
+}
+
+func (b *fhirBuilder) mapVitalOrganizerComponents(org *Organizer, patID, encID, orgEff, seqKey string) []any {
+	type mappedObs struct {
+		id   string
+		code string
+		eff  string
+		data map[string]any
+	}
+	var items []mappedObs
+	for cIdx, comp := range org.Components {
+		if comp.Observation == nil || comp.Observation.NullFlavor != "" {
+			continue
+		}
+		oID, oMap := mapObservation(comp.Observation, patID, encID, "vital-signs", seqKey+fmt.Sprintf("-v%d", cIdx+1))
+		if oMap == nil {
+			continue
+		}
+		if _, hasEff := oMap["effectiveDateTime"]; !hasEff && orgEff != "" {
+			oMap["effectiveDateTime"] = orgEff
+		}
+		eff, _ := oMap["effectiveDateTime"].(string)
+		items = append(items, mappedObs{
+			id:   oID,
+			code: obsCodingCode(oMap),
+			eff:  eff,
+			data: oMap,
+		})
+	}
+
+	used := make([]bool, len(items))
+	var refs []any
+	bpCount := 0
+	for i := range items {
+		if used[i] || items[i].code != "8480-6" {
+			continue
+		}
+		diaIdx := -1
+		for j := range items {
+			if !used[j] && items[j].code == "8462-4" && (items[j].eff == items[i].eff || items[j].eff == "" || items[i].eff == "") {
+				diaIdx = j
+				break
+			}
+		}
+		if diaIdx < 0 {
+			continue
+		}
+		used[i] = true
+		used[diaIdx] = true
+		comps := []any{toBPComponent(items[i].data), toBPComponent(items[diaIdx].data)}
+		for k := range items {
+			if !used[k] && items[k].code == "8478-0" && (items[k].eff == items[i].eff || items[k].eff == "" || items[i].eff == "") {
+				used[k] = true
+				comps = append(comps, toBPComponent(items[k].data))
+				break
+			}
+		}
+		bpCount++
+		bpID := deterministicID("obs", patID, "vital-signs", "bp", seqKey, strconv.Itoa(bpCount))
+		bp := map[string]any{
+			"resourceType": "Observation",
+			"id":           bpID,
+			"status":       "final",
+			"category": []any{
+				map[string]any{
+					"coding": []any{
+						map[string]any{"system": "http://terminology.hl7.org/CodeSystem/observation-category", "code": "vital-signs"},
+					},
+				},
+			},
+			"code": map[string]any{
+				"coding": []any{
+					map[string]any{
+						"system":  "http://loinc.org",
+						"code":    "85354-9",
+						"display": "Blood pressure panel with all children optional",
+					},
+				},
+				"text": "Blood pressure panel with all children optional",
+			},
+			"subject":   map[string]any{"reference": "Patient/" + patID},
+			"component": comps,
+		}
+		if encID != "" {
+			bp["encounter"] = map[string]any{"reference": "Encounter/" + encID}
+		}
+		if items[i].eff != "" {
+			bp["effectiveDateTime"] = items[i].eff
+		} else if items[diaIdx].eff != "" {
+			bp["effectiveDateTime"] = items[diaIdx].eff
+		}
+		b.upsert("Observation", bpID, bp)
+		refs = append(refs, map[string]any{"reference": "Observation/" + bpID})
+	}
+
+	for i, it := range items {
+		if used[i] {
+			continue
+		}
+		b.upsert("Observation", it.id, it.data)
+		refs = append(refs, map[string]any{"reference": "Observation/" + it.id})
+	}
+	return refs
 }

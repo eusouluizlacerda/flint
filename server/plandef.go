@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -15027,7 +15028,7 @@ func (s *Server) handleIHEMHDExchange(w http.ResponseWriter, r *http.Request) {
 		}
 		did, _ := d["id"].(string)
 		entries = append(entries, map[string]any{
-			"fullUrl":  "urn:uuid:mhd-docref-" + did,
+			"fullUrl":  "urn:uuid:" + uuid.NewSHA1(uuid.NameSpaceURL, []byte("mhd-docref-"+did)).String(),
 			"resource": d,
 			"search":   map[string]any{"mode": "match"},
 		})

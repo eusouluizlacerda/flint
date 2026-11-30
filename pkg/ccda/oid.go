@@ -35,6 +35,8 @@ var knownOIDMappings = []oidMapping{
 	{oid: "2.16.840.1.113883.5.4", fhirSystem: "http://terminology.hl7.org/CodeSystem/v3-ActCode", name: "ActCode"},
 	{oid: "2.16.840.1.113883.5.83", fhirSystem: "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation", name: "ObservationInterpretation"},
 	{oid: "2.16.840.1.113883.5.112", fhirSystem: "http://terminology.hl7.org/CodeSystem/v3-RouteOfAdministration", name: "RouteOfAdministration"},
+	{oid: "2.16.840.1.113883.5.1008", fhirSystem: "http://terminology.hl7.org/CodeSystem/v3-NullFlavor", name: "NullFlavor"},
+	{oid: "2.16.840.1.114222.4.5.314", fhirSystem: "https://www.cdc.gov/niosh/topics/coding/default.html", name: "Occupation CDC Census 2010"},
 	{oid: "2.16.840.1.113883.3.26.1.1", fhirSystem: "http://ncicb.nci.nih.gov/xml/owl/EVS/Thesaurus.owl", name: "NCI Thesaurus"},
 }
 

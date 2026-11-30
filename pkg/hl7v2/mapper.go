@@ -161,20 +161,22 @@ func MapToFHIRBundle(msg *Message, opts MapOptions) (*MapResult, error) {
 		if trigger != "" {
 			msgTypeLabel = code + "^" + trigger
 		}
+		eventCode := firstNonEmptyStr(trigger, code)
+		actCoding := map[string]any{
+			"system": "http://terminology.hl7.org/CodeSystem/v2-0003",
+			"code":   eventCode,
+		}
+		if disp := v2EventDisplay(eventCode); disp != "" {
+			actCoding["display"] = disp
+		}
 		prov := map[string]any{
 			"resourceType": "Provenance",
 			"id":           provID,
 			"target":       provTargets,
 			"recorded":     msgTimestamp,
 			"activity": map[string]any{
-				"coding": []any{
-					map[string]any{
-						"system":  "http://terminology.hl7.org/CodeSystem/v2-0003",
-						"code":    firstNonEmptyStr(trigger, code),
-						"display": "HL7 v2 " + msgTypeLabel,
-					},
-				},
-				"text": fmt.Sprintf("HL7 v2 %s message (controlId=%s)", msgTypeLabel, msgKey),
+				"coding": []any{actCoding},
+				"text":   fmt.Sprintf("HL7 v2 %s message (controlId=%s)", msgTypeLabel, msgKey),
 			},
 			"agent": []any{
 				map[string]any{
@@ -1722,6 +1724,8 @@ func mapCodeSystemURI(hl7Sys string, defaultSystem string) string {
 		return "http://terminology.hl7.org/CodeSystem/v2-0163"
 	case "HL70063":
 		return "http://terminology.hl7.org/CodeSystem/v2-0063"
+	case "HL70064":
+		return "urn:oid:2.16.840.1.113883.12.64"
 	case "CDCREC":
 		return "urn:oid:2.16.840.1.113883.6.238"
 	default:
@@ -2444,6 +2448,27 @@ func isOID(s string) bool {
 		}
 	}
 	return !strings.HasPrefix(s, ".") && !strings.HasSuffix(s, ".") && !strings.Contains(s, "..")
+}
+
+func v2EventDisplay(code string) string {
+	switch strings.ToUpper(strings.TrimSpace(code)) {
+	case "A01":
+		return "ADT/ACK - Admit/visit notification"
+	case "A03":
+		return "ADT/ACK -  Discharge/end visit"
+	case "A04":
+		return "ADT/ACK -  Register a patient"
+	case "A08":
+		return "ADT/ACK -  Update patient information"
+	case "O01":
+		return "ORM - Order message (also RDE, RDS, RGV, RAS)"
+	case "R01":
+		return "ORU/ACK - Unsolicited transmission of an observation message"
+	case "V04":
+		return "VXU - Unsolicited vaccination record update"
+	default:
+		return ""
+	}
 }
 
 func firstNonEmptyStr(vals ...string) string {

@@ -428,6 +428,7 @@ func writeProblemsSection(buf *bytes.Buffer, conditions []*map[string]any) {
 		buf.WriteString("          <act classCode=\"ACT\" moodCode=\"EVN\">\n")
 		buf.WriteString(`            <templateId root="2.16.840.1.113883.10.20.22.4.3"/>` + "\n")
 		buf.WriteString(`            <templateId root="2.16.840.1.113883.10.20.22.4.3" extension="2015-08-01"/>` + "\n")
+		buf.WriteString(`            <templateId root="2.16.840.1.113883.10.20.22.4.3" extension="2024-05-01"/>` + "\n")
 		fmt.Fprintf(buf, `            <id root="2.16.840.1.113883.19.5" extension="%s-concern"/>`+"\n", escAttr(idStr))
 		buf.WriteString(`            <code code="CONC" codeSystem="2.16.840.1.113883.5.6" displayName="Concern"/>` + "\n")
 		fmt.Fprintf(buf, `            <statusCode code="%s"/>`+"\n", escAttr(actStatus))
@@ -436,6 +437,7 @@ func writeProblemsSection(buf *bytes.Buffer, conditions []*map[string]any) {
 		buf.WriteString("              <observation classCode=\"OBS\" moodCode=\"EVN\">\n")
 		buf.WriteString(`                <templateId root="2.16.840.1.113883.10.20.22.4.4"/>` + "\n")
 		buf.WriteString(`                <templateId root="2.16.840.1.113883.10.20.22.4.4" extension="2015-08-01"/>` + "\n")
+		buf.WriteString(`                <templateId root="2.16.840.1.113883.10.20.22.4.4" extension="2024-05-01"/>` + "\n")
 		fmt.Fprintf(buf, `                <id root="2.16.840.1.113883.19.5" extension="%s"/>`+"\n", escAttr(idStr))
 		buf.WriteString(`                <code code="55607006" codeSystem="2.16.840.1.113883.6.96" codeSystemName="SNOMED CT" displayName="Problem"><translation code="75326-9" codeSystem="2.16.840.1.113883.6.1" codeSystemName="LOINC" displayName="Problem"/></code>` + "\n")
 		buf.WriteString(`                <statusCode code="completed"/>` + "\n")
@@ -479,18 +481,21 @@ func writeAllergiesSection(buf *bytes.Buffer, allergies []*map[string]any) {
 		buf.WriteString("              <observation classCode=\"OBS\" moodCode=\"EVN\">\n")
 		buf.WriteString(`                <templateId root="2.16.840.1.113883.10.20.22.4.7"/>` + "\n")
 		buf.WriteString(`                <templateId root="2.16.840.1.113883.10.20.22.4.7" extension="2014-06-09"/>` + "\n")
+		buf.WriteString(`                <templateId root="2.16.840.1.113883.10.20.24.3.90" extension="2014-06-09"/>` + "\n")
 		fmt.Fprintf(buf, `                <id root="2.16.840.1.113883.19.5" extension="%s"/>`+"\n", escAttr(idStr))
 		buf.WriteString(`                <code code="ASSERTION" codeSystem="2.16.840.1.113883.5.4"/>` + "\n")
 		buf.WriteString(`                <statusCode code="completed"/>` + "\n")
 		writeIntervalEffectiveTime(buf, "                ", strVal(a["onsetDateTime"]), "")
 
-		catCode, catDisp := "419199007", "Allergy to substance"
+		catCode, catDisp := "420134006", "Propensity to adverse reaction (finding)"
 		if cats, ok := a["category"].([]any); ok && len(cats) > 0 {
 			switch strVal(cats[0]) {
 			case "medication":
-				catCode, catDisp = "416098002", "Drug allergy"
+				catCode, catDisp = "416098002", "Allergy to drug (finding)"
 			case "food":
-				catCode, catDisp = "414285001", "Food allergy"
+				catCode, catDisp = "414285001", "Allergy to food (finding)"
+			case "environment":
+				catCode, catDisp = "426232007", "Environmental allergy (finding)"
 			}
 		}
 		fmt.Fprintf(buf, `                <value xsi:type="CD" code="%s" codeSystem="2.16.840.1.113883.6.96" displayName="%s"/>`+"\n", catCode, escAttr(catDisp))
@@ -576,8 +581,9 @@ func writeMedicationsSection(buf *bytes.Buffer, meds []*map[string]any) {
 		buf.WriteString(`            <templateId root="2.16.840.1.113883.10.20.22.4.16" extension="2014-06-09"/>` + "\n")
 		fmt.Fprintf(buf, `            <id root="2.16.840.1.113883.19.5" extension="%s"/>`+"\n", escAttr(idStr))
 		fmt.Fprintf(buf, `            <statusCode code="%s"/>`+"\n", escAttr(cdaStatus))
-		writeIntervalEffectiveTime(buf, "            ", strVal(m["authoredOn"]), "")
+		writeIVLTSEffectiveTime(buf, "            ", strVal(m["authoredOn"]), "")
 
+		wroteDose := false
 		if doses, ok := m["dosageInstruction"].([]any); ok && len(doses) > 0 {
 			if dm, ok := doses[0].(map[string]any); ok {
 				if route, ok := dm["route"].(map[string]any); ok {
@@ -586,15 +592,19 @@ func writeMedicationsSection(buf *bytes.Buffer, meds []*map[string]any) {
 				if drs, ok := dm["doseAndRate"].([]any); ok && len(drs) > 0 {
 					if dr0, ok := drs[0].(map[string]any); ok {
 						if dq, ok := dr0["doseQuantity"].(map[string]any); ok {
-							writeDoseQuantityEl(buf, "            ", dq)
+							wroteDose = writeDoseQuantityEl(buf, "            ", dq)
 						}
 					}
 				}
 			}
 		}
+		if !wroteDose {
+			buf.WriteString(`            <doseQuantity nullFlavor="UNK"/>` + "\n")
+		}
 
 		buf.WriteString("            <consumable>\n              <manufacturedProduct classCode=\"MANU\">\n")
 		buf.WriteString(`                <templateId root="2.16.840.1.113883.10.20.22.4.23"/>` + "\n")
+		buf.WriteString(`                <templateId root="2.16.840.1.113883.10.20.22.4.23" extension="2014-06-09"/>` + "\n")
 		buf.WriteString("                <manufacturedMaterial>\n")
 		writeCDACodedElement(buf, "                  ", "code", m["medicationCodeableConcept"], "2.16.840.1.113883.6.88")
 		buf.WriteString("                </manufacturedMaterial>\n              </manufacturedProduct>\n            </consumable>\n")
@@ -647,6 +657,7 @@ func writeImmunizationsSection(buf *bytes.Buffer, immuns []*map[string]any) {
 		}
 		buf.WriteString("            <consumable>\n              <manufacturedProduct classCode=\"MANU\">\n")
 		buf.WriteString(`                <templateId root="2.16.840.1.113883.10.20.22.4.54"/>` + "\n")
+		buf.WriteString(`                <templateId root="2.16.840.1.113883.10.20.22.4.54" extension="2014-06-09"/>` + "\n")
 		buf.WriteString("                <manufacturedMaterial>\n")
 		writeCDACodedElement(buf, "                  ", "code", im["vaccineCode"], "2.16.840.1.113883.12.292")
 		if lot := strVal(im["lotNumber"]); lot != "" {
@@ -665,23 +676,13 @@ func writeImmunizationsSection(buf *bytes.Buffer, immuns []*map[string]any) {
 }
 
 func writeResultsSection(buf *bytes.Buffer, reports []*map[string]any, labs []*map[string]any, obsByID map[string]map[string]any, now time.Time) {
-	isEmpty := len(reports) == 0 && len(labs) == 0
-	writeSectionStart(buf, SectionResults, SectionResultsEntries, "30954-2", "Relevant diagnostic tests/laboratory data Narrative", "Results", isEmpty)
-	if isEmpty {
-		buf.WriteString("        <text><paragraph>No laboratory results recorded.</paragraph></text>\n")
-		buf.WriteString("      </section>\n    </component>\n")
-		return
+	type reportGroup struct {
+		dr       map[string]any
+		drID     string
+		childObs []map[string]any
 	}
-
 	usedObs := make(map[string]bool)
-	buf.WriteString("        <text><table><thead><tr><th>Test</th><th>Value</th><th>Date</th></tr></thead><tbody>\n")
-	for _, oPtr := range labs {
-		o := *oPtr
-		fmt.Fprintf(buf, "          <tr><td>%s</td><td>%s</td><td>%s</td></tr>\n",
-			escText(displayForCC(o["code"])), escText(obsValueSummary(o)), escText(strVal(o["effectiveDateTime"])))
-	}
-	buf.WriteString("        </tbody></table></text>\n")
-
+	var groups []reportGroup
 	for idx, drPtr := range reports {
 		dr := *drPtr
 		drID, _ := dr["id"].(string)
@@ -704,22 +705,11 @@ func writeResultsSection(buf *bytes.Buffer, reports []*map[string]any, labs []*m
 				}
 			}
 		}
-		buf.WriteString("        <entry typeCode=\"DRIV\">\n")
-		buf.WriteString("          <organizer classCode=\"BATTERY\" moodCode=\"EVN\">\n")
-		buf.WriteString(`            <templateId root="2.16.840.1.113883.10.20.22.4.1"/>` + "\n")
-		buf.WriteString(`            <templateId root="2.16.840.1.113883.10.20.22.4.1" extension="2015-08-01"/>` + "\n")
-		fmt.Fprintf(buf, `            <id root="2.16.840.1.113883.19.5" extension="%s"/>`+"\n", escAttr(drID))
-		writeCDACodedElement(buf, "            ", "code", dr["code"], "2.16.840.1.113883.6.1")
-		buf.WriteString(`            <statusCode code="completed"/>` + "\n")
-		effTS := FormatFHIRToCDATimestamp(firstStr(strVal(dr["effectiveDateTime"]), strVal(dr["issued"]), now.Format(time.RFC3339)))
-		fmt.Fprintf(buf, `            <effectiveTime value="%s"/>`+"\n", escAttr(effTS))
-		for cIdx, co := range childObs {
-			writeResultComponentObs(buf, co, fmt.Sprintf("%s-obs-%d", drID, cIdx+1))
+		if len(childObs) > 0 {
+			groups = append(groups, reportGroup{dr: dr, drID: drID, childObs: childObs})
 		}
-		buf.WriteString("          </organizer>\n        </entry>\n")
 	}
 
-	// Unlinked lab observations grouped into a summary battery organizer
 	var unlinked []map[string]any
 	for _, oPtr := range labs {
 		o := *oPtr
@@ -728,11 +718,49 @@ func writeResultsSection(buf *bytes.Buffer, reports []*map[string]any, labs []*m
 			unlinked = append(unlinked, o)
 		}
 	}
+
+	isEmpty := len(groups) == 0 && len(unlinked) == 0
+	writeSectionStart(buf, SectionResults, SectionResultsEntries, "30954-2", "Relevant diagnostic tests/laboratory data Narrative", "Results", isEmpty)
+	if isEmpty {
+		buf.WriteString("        <text><paragraph>No laboratory results recorded.</paragraph></text>\n")
+		buf.WriteString("      </section>\n    </component>\n")
+		return
+	}
+
+	buf.WriteString("        <text><table><thead><tr><th>Test</th><th>Value</th><th>Date</th></tr></thead><tbody>\n")
+	for _, oPtr := range labs {
+		o := *oPtr
+		fmt.Fprintf(buf, "          <tr><td>%s</td><td>%s</td><td>%s</td></tr>\n",
+			escText(displayForCC(o["code"])), escText(obsValueSummary(o)), escText(strVal(o["effectiveDateTime"])))
+	}
+	buf.WriteString("        </tbody></table></text>\n")
+
+	for _, g := range groups {
+		dr := g.dr
+		drID := g.drID
+		buf.WriteString("        <entry typeCode=\"DRIV\">\n")
+		buf.WriteString("          <organizer classCode=\"BATTERY\" moodCode=\"EVN\">\n")
+		buf.WriteString(`            <templateId root="2.16.840.1.113883.10.20.22.4.1"/>` + "\n")
+		buf.WriteString(`            <templateId root="2.16.840.1.113883.10.20.22.4.1" extension="2015-08-01"/>` + "\n")
+		buf.WriteString(`            <templateId root="2.16.840.1.113883.10.20.22.4.1" extension="2023-05-01"/>` + "\n")
+		fmt.Fprintf(buf, `            <id root="2.16.840.1.113883.19.5" extension="%s"/>`+"\n", escAttr(drID))
+		writeCDACodedElement(buf, "            ", "code", dr["code"], "2.16.840.1.113883.6.1")
+		buf.WriteString(`            <statusCode code="completed"/>` + "\n")
+		effTS := FormatFHIRToCDATimestamp(firstStr(strVal(dr["effectiveDateTime"]), strVal(dr["issued"]), now.Format(time.RFC3339)))
+		fmt.Fprintf(buf, "            <effectiveTime>\n              <low value=\"%s\"/>\n              <high value=\"%s\"/>\n            </effectiveTime>\n", escAttr(effTS), escAttr(effTS))
+		for cIdx, co := range g.childObs {
+			writeResultComponentObs(buf, co, fmt.Sprintf("%s-obs-%d", drID, cIdx+1))
+		}
+		buf.WriteString("          </organizer>\n        </entry>\n")
+	}
+
 	if len(unlinked) > 0 {
 		buf.WriteString("        <entry typeCode=\"DRIV\">\n")
 		buf.WriteString("          <organizer classCode=\"BATTERY\" moodCode=\"EVN\">\n")
 		buf.WriteString(`            <templateId root="2.16.840.1.113883.10.20.22.4.1"/>` + "\n")
-		buf.WriteString(`            <id root="2.16.840.1.113883.19.5" extension="lab-battery-unlinked"/>` + "\n")
+		buf.WriteString(`            <templateId root="2.16.840.1.113883.10.20.22.4.1" extension="2015-08-01"/>` + "\n")
+		buf.WriteString(`            <templateId root="2.16.840.1.113883.10.20.22.4.1" extension="2023-05-01"/>` + "\n")
+		fmt.Fprintf(buf, `            <id root="2.16.840.1.113883.19.5" extension="lab-battery-unlinked"/>`+"\n")
 		buf.WriteString(`            <code code="26436-6" codeSystem="2.16.840.1.113883.6.1" displayName="Laboratory studies (set)"/>` + "\n")
 		buf.WriteString(`            <statusCode code="completed"/>` + "\n")
 		for idx, o := range unlinked {
@@ -749,6 +777,7 @@ func writeResultComponentObs(buf *bytes.Buffer, obs map[string]any, fallbackID s
 	buf.WriteString("            <component>\n              <observation classCode=\"OBS\" moodCode=\"EVN\">\n")
 	buf.WriteString(`                <templateId root="2.16.840.1.113883.10.20.22.4.2"/>` + "\n")
 	buf.WriteString(`                <templateId root="2.16.840.1.113883.10.20.22.4.2" extension="2015-08-01"/>` + "\n")
+	buf.WriteString(`                <templateId root="2.16.840.1.113883.10.20.22.4.2" extension="2023-05-01"/>` + "\n")
 	fmt.Fprintf(buf, `                <id root="2.16.840.1.113883.19.5" extension="%s"/>`+"\n", escAttr(oid))
 	writeCDACodedElement(buf, "                ", "code", obs["code"], "2.16.840.1.113883.6.1")
 	buf.WriteString(`                <statusCode code="completed"/>` + "\n")
@@ -770,33 +799,10 @@ func writeResultComponentObs(buf *bytes.Buffer, obs map[string]any, fallbackID s
 }
 
 func writeVitalsSection(buf *bytes.Buffer, vitals []*map[string]any, now time.Time) {
-	writeSectionStart(buf, SectionVitals, SectionVitalsEntries, "8716-3", "Vital signs", "Vital Signs", len(vitals) == 0)
-	if len(vitals) == 0 {
-		buf.WriteString("        <text><paragraph>No vital signs recorded.</paragraph></text>\n")
-		buf.WriteString("      </section>\n    </component>\n")
-		return
-	}
-	buf.WriteString("        <text><table><thead><tr><th>Vital Sign</th><th>Value</th><th>Date</th></tr></thead><tbody>\n")
-	for _, vPtr := range vitals {
-		v := *vPtr
-		fmt.Fprintf(buf, "          <tr><td>%s</td><td>%s</td><td>%s</td></tr>\n",
-			escText(displayForCC(v["code"])), escText(obsValueSummary(v)), escText(strVal(v["effectiveDateTime"])))
-	}
-	buf.WriteString("        </tbody></table></text>\n")
-
-	buf.WriteString("        <entry typeCode=\"DRIV\">\n")
-	buf.WriteString("          <organizer classCode=\"CLUSTER\" moodCode=\"EVN\">\n")
-	buf.WriteString(`            <templateId root="2.16.840.1.113883.10.20.22.4.26"/>` + "\n")
-	buf.WriteString(`            <templateId root="2.16.840.1.113883.10.20.22.4.26" extension="2015-08-01"/>` + "\n")
-	buf.WriteString(`            <id root="2.16.840.1.113883.19.5" extension="vitals-panel-1"/>` + "\n")
-	buf.WriteString(`            <code code="46680005" codeSystem="2.16.840.1.113883.6.96" codeSystemName="SNOMED CT" displayName="Vital signs"><translation code="74728-7" codeSystem="2.16.840.1.113883.6.1" codeSystemName="LOINC" displayName="Vital signs"/></code>` + "\n")
-	buf.WriteString(`            <statusCode code="completed"/>` + "\n")
-	fmt.Fprintf(buf, `            <effectiveTime value="%s"/>`+"\n", escAttr(FormatFHIRToCDATimestamp(now.Format(time.RFC3339))))
-
+	var flatVitals []map[string]any
 	for idx, vPtr := range vitals {
 		v := *vPtr
 		vid := firstStr(strVal(v["id"]), fmt.Sprintf("vital-%d", idx+1))
-		// Flatten multi-component vitals (e.g., Blood Pressure 85354-9 / 96607-7) into C-CDA vital sign components
 		if comps, ok := v["component"].([]any); ok && len(comps) > 0 {
 			for cIdx, rawComp := range comps {
 				cm, ok := rawComp.(map[string]any)
@@ -810,15 +816,53 @@ func writeVitalsSection(buf *bytes.Buffer, vitals []*map[string]any, now time.Ti
 					"valueQuantity":     cm["valueQuantity"],
 					"valueString":       cm["valueString"],
 				}
-				writeVitalComponentObs(buf, flatObs)
+				if hasNumericPQ(flatObs) {
+					flatVitals = append(flatVitals, flatObs)
+				}
 			}
 			continue
 		}
+		if hasNumericPQ(v) {
+			flatVitals = append(flatVitals, v)
+		}
+	}
+
+	writeSectionStart(buf, SectionVitals, SectionVitalsEntries, "8716-3", "Vital signs", "Vital Signs", len(flatVitals) == 0)
+	if len(flatVitals) == 0 {
+		buf.WriteString("        <text><paragraph>No vital signs recorded.</paragraph></text>\n")
+		buf.WriteString("      </section>\n    </component>\n")
+		return
+	}
+	buf.WriteString("        <text><table><thead><tr><th>Vital Sign</th><th>Value</th><th>Date</th></tr></thead><tbody>\n")
+	for _, v := range flatVitals {
+		fmt.Fprintf(buf, "          <tr><td>%s</td><td>%s</td><td>%s</td></tr>\n",
+			escText(displayForCC(v["code"])), escText(obsValueSummary(v)), escText(strVal(v["effectiveDateTime"])))
+	}
+	buf.WriteString("        </tbody></table></text>\n")
+
+	buf.WriteString("        <entry typeCode=\"DRIV\">\n")
+	buf.WriteString("          <organizer classCode=\"CLUSTER\" moodCode=\"EVN\">\n")
+	buf.WriteString(`            <templateId root="2.16.840.1.113883.10.20.22.4.26"/>` + "\n")
+	buf.WriteString(`            <templateId root="2.16.840.1.113883.10.20.22.4.26" extension="2015-08-01"/>` + "\n")
+	buf.WriteString(`            <id root="2.16.840.1.113883.19.5" extension="vitals-panel-1"/>` + "\n")
+	buf.WriteString(`            <code code="74728-7" codeSystem="2.16.840.1.113883.6.1" codeSystemName="LOINC" displayName="Vital signs"><translation code="46680005" codeSystem="2.16.840.1.113883.6.96" codeSystemName="SNOMED CT" displayName="Vital signs"/></code>` + "\n")
+	buf.WriteString(`            <statusCode code="completed"/>` + "\n")
+	fmt.Fprintf(buf, `            <effectiveTime value="%s"/>`+"\n", escAttr(FormatFHIRToCDATimestamp(now.Format(time.RFC3339))))
+
+	for _, v := range flatVitals {
 		writeVitalComponentObs(buf, v)
 	}
 
 	buf.WriteString("          </organizer>\n        </entry>\n")
 	buf.WriteString("      </section>\n    </component>\n")
+}
+
+func hasNumericPQ(obs map[string]any) bool {
+	vq, ok := obs["valueQuantity"].(map[string]any)
+	if !ok {
+		return false
+	}
+	return numString(vq["value"]) != ""
 }
 
 func writeVitalComponentObs(buf *bytes.Buffer, obs map[string]any) {
@@ -951,8 +995,11 @@ func writeCodedElementInternal(buf *bytes.Buffer, indent, tag, xsiType string, r
 	sysURI := strVal(c0["system"])
 	disp := strVal(c0["display"])
 	oid, sysName := FHIRSystemToOID(sysURI)
-	if oid == "" {
+	if oid == "" || !isOID(oid) {
 		oid = defaultOID
+		if !isOID(oid) {
+			oid = "2.16.840.1.113883.19.5"
+		}
 	}
 
 	fmt.Fprintf(buf, "%s<%s", indent, tag)
@@ -987,7 +1034,10 @@ func writeCodedElementInternal(buf *bytes.Buffer, indent, tag, xsiType string, r
 		if tCode == "" {
 			continue
 		}
-		fmt.Fprintf(buf, `%s  <translation code="%s" codeSystem="%s"`, indent, escAttr(tCode), escAttr(firstStr(tOID, defaultOID)))
+		if tOID == "" || !isOID(tOID) {
+			tOID = firstStr(defaultOID, "2.16.840.1.113883.19.5")
+		}
+		fmt.Fprintf(buf, `%s  <translation code="%s" codeSystem="%s"`, indent, escAttr(tCode), escAttr(tOID))
 		if tName != "" {
 			fmt.Fprintf(buf, ` codeSystemName="%s"`, escAttr(tName))
 		}
@@ -1019,17 +1069,18 @@ func writeObservationCDAValue(buf *bytes.Buffer, indent string, obs map[string]a
 	fmt.Fprintf(buf, `%s<value xsi:type="ST" nullFlavor="UNK"/>`+"\n", indent)
 }
 
-func writeDoseQuantityEl(buf *bytes.Buffer, indent string, dq map[string]any) {
+func writeDoseQuantityEl(buf *bytes.Buffer, indent string, dq map[string]any) bool {
 	valStr := numString(dq["value"])
 	if valStr == "" {
-		return
+		return false
 	}
 	unit := firstStr(strVal(dq["code"]), strVal(dq["unit"]))
 	if unit != "" {
 		fmt.Fprintf(buf, `%s<doseQuantity value="%s" unit="%s"/>`+"\n", indent, escAttr(valStr), escAttr(unit))
-		return
+		return true
 	}
 	fmt.Fprintf(buf, `%s<doseQuantity value="%s"/>`+"\n", indent, escAttr(valStr))
+	return true
 }
 
 func writeReferenceRangeEl(buf *bytes.Buffer, indent string, rrm map[string]any) {
@@ -1059,13 +1110,21 @@ func writeReferenceRangeEl(buf *bytes.Buffer, indent string, rrm map[string]any)
 }
 
 func writeIntervalEffectiveTime(buf *bytes.Buffer, indent, startRaw, endRaw string) {
+	writeEffectiveTimeInterval(buf, indent, "", startRaw, endRaw)
+}
+
+func writeIVLTSEffectiveTime(buf *bytes.Buffer, indent, startRaw, endRaw string) {
+	writeEffectiveTimeInterval(buf, indent, "IVL_TS", startRaw, endRaw)
+}
+
+func writeEffectiveTimeInterval(buf *bytes.Buffer, indent, xsiType, startRaw, endRaw string) {
 	sTS := FormatFHIRToCDATimestamp(startRaw)
 	eTS := FormatFHIRToCDATimestamp(endRaw)
-	if sTS == "" && eTS == "" {
-		fmt.Fprintf(buf, `%s<effectiveTime nullFlavor="UNK"/>`+"\n", indent)
-		return
+	if xsiType != "" {
+		fmt.Fprintf(buf, `%s<effectiveTime xsi:type="%s">`+"\n", indent, xsiType)
+	} else {
+		fmt.Fprintf(buf, "%s<effectiveTime>\n", indent)
 	}
-	fmt.Fprintf(buf, "%s<effectiveTime>\n", indent)
 	if sTS != "" {
 		fmt.Fprintf(buf, `%s  <low value="%s"/>`+"\n", indent, escAttr(sTS))
 	} else {
