@@ -6457,12 +6457,14 @@ func usCoreSupportedProfiles(rt string) []string {
 			"http://hl7.org/fhir/us/davinci-pas/StructureDefinition/profile-beneficiary",
 			"http://hl7.org/fhir/us/davinci-pas/StructureDefinition/profile-subscriber",
 			"http://hl7.org.au/fhir/core/StructureDefinition/au-core-patient",
+			"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-patient",
 		}
 	case "Encounter":
 		return []string{
 			"http://hl7.org/fhir/us/core/StructureDefinition/us-core-encounter",
 			"http://hl7.org/fhir/us/davinci-pas/StructureDefinition/profile-encounter",
 			"http://hl7.org.au/fhir/core/StructureDefinition/au-core-encounter",
+			"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-encounter",
 		}
 	case "Condition":
 		return []string{
@@ -6475,6 +6477,7 @@ func usCoreSupportedProfiles(rt string) []string {
 			"http://hl7.org/fhir/us/mcode/StructureDefinition/mcode-primary-cancer-condition",
 			"http://hl7.org/fhir/us/mcode/StructureDefinition/mcode-secondary-cancer-condition",
 			"http://hl7.org.au/fhir/core/StructureDefinition/au-core-condition",
+			"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-condition",
 		}
 	case "Observation":
 		return []string{
@@ -6542,6 +6545,8 @@ func usCoreSupportedProfiles(rt string) []string {
 			"http://hl7.org.au/fhir/core/StructureDefinition/au-core-diagnosticresult",
 			"http://hl7.org.au/fhir/core/StructureDefinition/au-core-diagnosticresult-path",
 			"http://hl7.org.au/fhir/core/StructureDefinition/au-core-smokingstatus",
+			"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path",
+			"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-smokingstatus",
 		}
 	case "Practitioner":
 		return []string{
@@ -6552,6 +6557,7 @@ func usCoreSupportedProfiles(rt string) []string {
 			"http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-Practitioner",
 			"http://hl7.org/fhir/us/davinci-pas/StructureDefinition/profile-practitioner",
 			"http://hl7.org.au/fhir/core/StructureDefinition/au-core-practitioner",
+			"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-practitioner",
 		}
 	case "MedicationRequest":
 		return []string{
@@ -6561,6 +6567,7 @@ func usCoreSupportedProfiles(rt string) []string {
 			"http://hl7.org/fhir/us/davinci-pas/StructureDefinition/profile-medicationrequest",
 			"http://hl7.org/fhir/us/mcode/StructureDefinition/mcode-cancer-related-medication-request",
 			"http://hl7.org.au/fhir/core/StructureDefinition/au-core-medicationrequest",
+			"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-medicationrequest",
 		}
 	case "MedicationAdministration":
 		return []string{
@@ -6571,6 +6578,7 @@ func usCoreSupportedProfiles(rt string) []string {
 			"http://hl7.org/fhir/uv/ipa/StructureDefinition/ipa-medicationstatement",
 			"http://hl7.org/fhir/uv/ips/StructureDefinition/MedicationStatement-uv-ips",
 			"http://hl7.org.au/fhir/core/StructureDefinition/au-core-medicationstatement",
+			"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-medicationstatement",
 		}
 	case "AllergyIntolerance":
 		return []string{
@@ -6578,6 +6586,7 @@ func usCoreSupportedProfiles(rt string) []string {
 			"http://hl7.org/fhir/uv/ipa/StructureDefinition/ipa-allergyintolerance",
 			"http://hl7.org/fhir/uv/ips/StructureDefinition/AllergyIntolerance-uv-ips",
 			"http://hl7.org.au/fhir/core/StructureDefinition/au-core-allergyintolerance",
+			"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-allergyintolerance",
 		}
 	case "Procedure":
 		return []string{
@@ -6585,6 +6594,7 @@ func usCoreSupportedProfiles(rt string) []string {
 			"http://hl7.org/fhir/uv/ips/StructureDefinition/Procedure-uv-ips",
 			"http://hl7.org/fhir/us/mcode/StructureDefinition/mcode-radiotherapy-course-summary",
 			"http://hl7.org.au/fhir/core/StructureDefinition/au-core-procedure",
+			"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-procedure",
 		}
 	case "DiagnosticReport":
 		return []string{
@@ -6599,6 +6609,7 @@ func usCoreSupportedProfiles(rt string) []string {
 			"http://hl7.org/fhir/uv/ipa/StructureDefinition/ipa-immunization",
 			"http://hl7.org/fhir/uv/ips/StructureDefinition/Immunization-uv-ips",
 			"http://hl7.org.au/fhir/core/StructureDefinition/au-core-immunization",
+			"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-immunization",
 		}
 	case "Organization":
 		return []string{
@@ -6611,6 +6622,7 @@ func usCoreSupportedProfiles(rt string) []string {
 			"http://hl7.org/fhir/us/davinci-pas/StructureDefinition/profile-requestor",
 			"http://hl7.org/fhir/smart-app-launch/StructureDefinition/user-access-brand",
 			"http://hl7.org.au/fhir/core/StructureDefinition/au-core-organization",
+			"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-organization",
 		}
 	case "Specimen":
 		return []string{
@@ -6667,6 +6679,7 @@ func usCoreSupportedProfiles(rt string) []string {
 			"http://hl7.org/fhir/uv/ipa/StructureDefinition/ipa-medication",
 			"http://hl7.org/fhir/uv/ips/StructureDefinition/Medication-uv-ips",
 			"http://hl7.org.au/fhir/core/StructureDefinition/au-core-medication",
+			"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-medication",
 		}
 	case "Device":
 		return []string{
@@ -6688,12 +6701,14 @@ func usCoreSupportedProfiles(rt string) []string {
 			"http://hl7.org/fhir/us/davinci-pdex-plan-net/StructureDefinition/plannet-PractitionerRole",
 			"http://hl7.org/fhir/us/davinci-pas/StructureDefinition/profile-practitionerrole",
 			"http://hl7.org.au/fhir/core/StructureDefinition/au-core-practitionerrole",
+			"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-practitionerrole",
 		}
 	case "RelatedPerson":
 		return []string{
 			"http://hl7.org/fhir/us/core/StructureDefinition/us-core-relatedperson",
 			"http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-RelatedPerson",
 			"http://hl7.org.au/fhir/core/StructureDefinition/au-core-relatedperson",
+			"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-relatedperson",
 		}
 	case "Subscription":
 		return []string{
@@ -6730,9 +6745,13 @@ func usCoreSupportedProfiles(rt string) []string {
 			"http://hl7.org/fhir/us/davinci-pas/StructureDefinition/profile-pas-response-bundle",
 			"http://hl7.org/fhir/us/davinci-pas/StructureDefinition/profile-pas-inquiry-request-bundle",
 			"http://hl7.org/fhir/us/davinci-pas/StructureDefinition/profile-pas-inquiry-response-bundle",
+			"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-bundle",
 		}
 	case "Composition":
-		return []string{"http://hl7.org/fhir/uv/ips/StructureDefinition/Composition-uv-ips"}
+		return []string{
+			"http://hl7.org/fhir/uv/ips/StructureDefinition/Composition-uv-ips",
+			"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-composition",
+		}
 	case "ExplanationOfBenefit":
 		return []string{
 			"http://hl7.org/fhir/us/carin-bb/StructureDefinition/C4BB-ExplanationOfBenefit",

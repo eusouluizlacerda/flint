@@ -1420,7 +1420,7 @@ func (s *Server) handleDocumentReferenceDocref(w http.ResponseWriter, r *http.Re
 	typeMatchesIPS := typeParam == "" || docrefTypeMatchesSummary(typeParam)
 
 	if !onDemandExplicitFalse && typeMatchesIPS {
-		ipsBundle, status, _, _ := s.assembleIPSSummaryBundle(r, tenant, patientID)
+		ipsBundle, status, _, _ := s.assembleIPSSummaryBundle(r, tenant, patientID, "")
 		if status == http.StatusOK && ipsBundle != nil {
 			ipsBytes, _ := json.Marshal(ipsBundle)
 			nowStr := now.Format(time.RFC3339)

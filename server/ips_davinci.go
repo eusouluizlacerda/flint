@@ -30,8 +30,9 @@ import (
 func (s *Server) handlePatientSummary(w http.ResponseWriter, r *http.Request) {
 	tenant := r.PathValue("tenant")
 	patientID := cleanID(r.PathValue("id"))
+	q := r.URL.Query()
+	reqProfile := strings.TrimSpace(q.Get("profile"))
 	if patientID == "" {
-		q := r.URL.Query()
 		for _, k := range []string{"patient", "id", "subject"} {
 			if v := strings.TrimSpace(q.Get(k)); v != "" {
 				patientID = cleanID(strings.TrimPrefix(v, "Patient/"))
@@ -47,7 +48,7 @@ func (s *Server) handlePatientSummary(w http.ResponseWriter, r *http.Request) {
 			} else {
 				_ = json.Unmarshal(rawBody, &bodyMap)
 			}
-			if bodyMap != nil && patientID == "" {
+			if bodyMap != nil {
 				if params, ok := bodyMap["parameter"].([]any); ok {
 					for _, rawP := range params {
 						pm, ok := rawP.(map[string]any)
@@ -57,8 +58,16 @@ func (s *Server) handlePatientSummary(w http.ResponseWriter, r *http.Request) {
 						name, _ := pm["name"].(string)
 						switch name {
 						case "patient", "id", "subject":
-							if v := extractParamString(pm); v != "" {
-								patientID = cleanID(strings.TrimPrefix(v, "Patient/"))
+							if patientID == "" {
+								if v := extractParamString(pm); v != "" {
+									patientID = cleanID(strings.TrimPrefix(v, "Patient/"))
+								}
+							}
+						case "profile":
+							if reqProfile == "" {
+								if v := extractParamString(pm); v != "" {
+									reqProfile = v
+								}
 							}
 						}
 					}
@@ -70,7 +79,7 @@ func (s *Server) handlePatientSummary(w http.ResponseWriter, r *http.Request) {
 		writeOperationOutcome(w, http.StatusBadRequest, "required", "Patient ID is required for $summary")
 		return
 	}
-	bundle, status, code, msg := s.assembleIPSSummaryBundle(r, tenant, patientID)
+	bundle, status, code, msg := s.assembleIPSSummaryBundle(r, tenant, patientID, reqProfile)
 	if status != http.StatusOK {
 		writeOperationOutcome(w, status, code, msg)
 		return
@@ -79,7 +88,8 @@ func (s *Server) handlePatientSummary(w http.ResponseWriter, r *http.Request) {
 	s.writeTerminologyResourceResponse(w, r, "Bundle", bundle)
 }
 
-func (s *Server) assembleIPSSummaryBundle(r *http.Request, tenant, patientID string) (map[string]any, int, string, string) {
+func (s *Server) assembleIPSSummaryBundle(r *http.Request, tenant, patientID, reqProfile string) (map[string]any, int, string, string) {
+	isAUPS := strings.Contains(strings.ToLower(reqProfile), "au-ps")
 	if s.store == nil {
 		return nil, http.StatusServiceUnavailable, "exception", "store not configured"
 	}
@@ -143,17 +153,19 @@ func (s *Server) assembleIPSSummaryBundle(r *http.Request, tenant, patientID str
 	}
 
 	var (
-		medRefs        []map[string]any
-		allergyRefs    []map[string]any
-		problemRefs    []map[string]any
-		procedureRefs  []map[string]any
-		immunRefs      []map[string]any
-		vitalRefs      []map[string]any
-		resultRefs     []map[string]any
-		planRefs       []map[string]any
-		deviceRefs     []map[string]any
-		authorRef      string
-		clinicalBundle []map[string]any
+		medRefs           []map[string]any
+		allergyRefs       []map[string]any
+		problemRefs       []map[string]any
+		procedureRefs     []map[string]any
+		immunRefs         []map[string]any
+		vitalRefs         []map[string]any
+		resultRefs        []map[string]any
+		socialHistoryRefs []map[string]any
+		planRefs          []map[string]any
+		deviceRefs        []map[string]any
+		authorRef         string
+		custodianRef      string
+		clinicalBundle    []map[string]any
 	)
 
 	fhirBaseURL := strings.TrimRight(requestBaseURL(r), "/") + "/fhir/r4/" + tenant
@@ -228,6 +240,9 @@ func (s *Server) assembleIPSSummaryBundle(r *http.Request, tenant, patientID str
 			if isVitalSignObservation(res) {
 				vitalRefs = append(vitalRefs, ref)
 				addBundleEntry(inc.ResType, inc.ResID, res)
+			} else if isAUPS && isSocialHistoryObservation(res) {
+				socialHistoryRefs = append(socialHistoryRefs, ref)
+				addBundleEntry(inc.ResType, inc.ResID, res)
 			} else if isIPSResultObservation(res) {
 				resultRefs = append(resultRefs, ref)
 				addBundleEntry(inc.ResType, inc.ResID, res)
@@ -241,7 +256,18 @@ func (s *Server) assembleIPSSummaryBundle(r *http.Request, tenant, patientID str
 		case "DeviceUseStatement":
 			deviceRefs = append(deviceRefs, ref)
 			addBundleEntry(inc.ResType, inc.ResID, res)
-		case "Practitioner", "Organization":
+		case "Practitioner":
+			if authorRef == "" {
+				authorRef = fmt.Sprintf("%s/%s", inc.ResType, inc.ResID)
+				authorRT = inc.ResType
+				authorID = inc.ResID
+				authorRes = res
+			}
+		case "Organization":
+			if custodianRef == "" {
+				custodianRef = "Organization/" + inc.ResID
+				addBundleEntry("Organization", inc.ResID, res)
+			}
 			if authorRef == "" {
 				authorRef = fmt.Sprintf("%s/%s", inc.ResType, inc.ResID)
 				authorRT = inc.ResType
@@ -267,6 +293,9 @@ func (s *Server) assembleIPSSummaryBundle(r *http.Request, tenant, patientID str
 		}
 	}
 	for _, relRef := range extraRefs {
+		if isAUPS && custodianRef == "" && strings.HasPrefix(relRef, "Organization/") {
+			custodianRef = relRef
+		}
 		if seenEntries[relRef] {
 			continue
 		}
@@ -283,6 +312,15 @@ func (s *Server) assembleIPSSummaryBundle(r *http.Request, tenant, patientID str
 		}
 		if rm, mErr := s.protoToFHIRMapWithMeta(parts[0], stored.ResourceProto, stored.ResVersion, stored.LastUpdated); mErr == nil {
 			addBundleEntry(parts[0], parts[1], rm)
+		}
+	}
+	if isAUPS && custodianRef == "" && s.store != nil && (!hasSecCtx || auth.Allows(secCtx, "Organization", auth.ActionSearch)) {
+		if orgSR, oErr := s.store.Search(r.Context(), store.SearchParams{TenantID: tenant, ResType: "Organization", Count: 1}); oErr == nil && orgSR != nil && len(orgSR.Matches) > 0 {
+			m := orgSR.Matches[0]
+			if rm, mErr := s.protoToFHIRMapWithMeta("Organization", m.ResourceProto, m.ResVersion, m.LastUpdated); mErr == nil {
+				custodianRef = "Organization/" + m.ResID
+				addBundleEntry("Organization", m.ResID, rm)
+			}
 		}
 	}
 
@@ -347,21 +385,34 @@ func (s *Server) assembleIPSSummaryBundle(r *http.Request, tenant, patientID str
 	if sec, ok := makeSection("Diagnostic Results", "30954-2", "Relevant diagnostic tests/laboratory data note", resultRefs, false); ok {
 		sections = append(sections, sec)
 	}
+	if isAUPS {
+		if sec, ok := makeSection("Social History", "29762-2", "Social history Narrative", socialHistoryRefs, false); ok {
+			sections = append(sections, sec)
+		}
+	}
 	if sec, ok := makeSection("Plan of Treatment", "18776-5", "Plan of care note", planRefs, false); ok {
 		sections = append(sections, sec)
 	}
 
 	nowStr := time.Now().UTC().Format(time.RFC3339)
 	compID := "ips-" + patientID
+	compProfile := "http://hl7.org/fhir/uv/ips/StructureDefinition/Composition-uv-ips"
+	compTitle := "International Patient Summary"
+	bundleProfile := "http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips"
+	if isAUPS {
+		compProfile = "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-composition"
+		compTitle = "AU Patient Summary"
+		bundleProfile = "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-bundle"
+	}
 	composition := map[string]any{
 		"resourceType": "Composition",
 		"id":           compID,
 		"meta": map[string]any{
-			"profile": []string{"http://hl7.org/fhir/uv/ips/StructureDefinition/Composition-uv-ips"},
+			"profile": []string{compProfile},
 		},
 		"text": map[string]any{
 			"status": "generated",
-			"div":    fmt.Sprintf(`<div xmlns="http://www.w3.org/1999/xhtml">International Patient Summary for Patient/%s</div>`, patientID),
+			"div":    fmt.Sprintf(`<div xmlns="http://www.w3.org/1999/xhtml">%s for Patient/%s</div>`, compTitle, patientID),
 		},
 		"status": "final",
 		"type": map[string]any{
@@ -377,13 +428,29 @@ func (s *Server) assembleIPSSummaryBundle(r *http.Request, tenant, patientID str
 			"reference": "Patient/" + patientID,
 		},
 		"date":  nowStr,
-		"title": "International Patient Summary",
+		"title": compTitle,
 		"author": []any{
 			map[string]any{
 				"reference": authorRef,
 			},
 		},
 		"section": sections,
+	}
+	if isAUPS {
+		if custodianRef != "" && seenEntries[custodianRef] {
+			composition["custodian"] = map[string]any{
+				"reference": custodianRef,
+			}
+		}
+		if authorRef != "" && authorRef != "Patient/"+patientID {
+			composition["attester"] = []any{
+				map[string]any{
+					"mode":  "legal",
+					"time":  nowStr,
+					"party": map[string]any{"reference": authorRef},
+				},
+			}
+		}
 	}
 
 	entries := make([]any, 0, 2+len(clinicalBundle))
@@ -405,7 +472,7 @@ func (s *Server) assembleIPSSummaryBundle(r *http.Request, tenant, patientID str
 		"resourceType": "Bundle",
 		"id":           "ips-bundle-" + patientID,
 		"meta": map[string]any{
-			"profile": []string{"http://hl7.org/fhir/uv/ips/StructureDefinition/Bundle-uv-ips"},
+			"profile": []string{bundleProfile},
 		},
 		"identifier": map[string]any{
 			"system": "urn:ietf:rfc:3986",
@@ -553,6 +620,25 @@ func isVitalSignObservation(obs map[string]any) bool {
 					switch cdm["code"] {
 					case "85354-9", "8480-6", "8462-4", "96607-7", "96608-5", "96609-3", "8867-4", "8310-5", "9279-1", "2708-6", "59408-5", "29463-7", "8302-2", "39156-5":
 						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+func isSocialHistoryObservation(obs map[string]any) bool {
+	if cats, ok := obs["category"].([]any); ok {
+		for _, c := range cats {
+			if cm, ok := c.(map[string]any); ok {
+				if codings, ok := cm["coding"].([]any); ok {
+					for _, cd := range codings {
+						if cdm, ok := cd.(map[string]any); ok {
+							if code, _ := cdm["code"].(string); strings.EqualFold(strings.TrimSpace(code), "social-history") {
+								return true
+							}
+						}
 					}
 				}
 			}

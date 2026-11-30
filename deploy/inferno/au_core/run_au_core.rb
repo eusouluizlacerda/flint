@@ -65,6 +65,27 @@ if defined?(InfernoSuiteGenerator::ChainedSearchTest) &&
   end
 end
 
+# Upstream bug workaround (hl7au/au-ps-inferno 1.0.1):
+# BasicTestCompositionSectionCheckResourcesMSElementsModule#composition_section_check_ms_pass?
+# merges entries across all sections_codes (e.g. Vital Signs 8716-3 and Social History 29762-2)
+# and evaluates every Observation against every Observation profile using all_present: true, causing
+# Vital Signs Observations to fail au-ps-smokingstatus fixed code 1747861000168109. Scope each
+# profile check strictly to its owning section's entries while keeping all MS assertions intact.
+if defined?(AUPSTestKit::BasicTestCompositionSectionReadModule::BasicTestCompositionSectionCheckResourcesMSElementsModule)
+  AUPSTestKit::BasicTestCompositionSectionReadModule::BasicTestCompositionSectionCheckResourcesMSElementsModule.module_eval do
+    def composition_section_check_ms_pass?(sections_codes:, bundle_resource:, all_present: false)
+      results = sections_profiles(sections_codes).map do |section_profile|
+        scoped_resources = resources_to_check_ms(
+          sections_codes: [section_profile[:section_code]],
+          bundle_resource: bundle_resource
+        )
+        process_profile(section_profile, scoped_resources, all_present: all_present)
+      end
+      !results_error?(results)
+    end
+  end
+end
+
 flint_base_url = ENV.fetch('FLINT_BASE_URL', 'http://127.0.0.1:18080').chomp('/')
 au_tenant      = ENV.fetch('FLINT_AU_TENANT', 'aucore')
 au_fhir_url    = ENV.fetch('FLINT_AU_FHIR_URL', "#{flint_base_url}/fhir/r4/#{au_tenant}").chomp('/')
@@ -92,8 +113,12 @@ def execute_au_core_suite(suite_id:, au_fhir_url:, patient_ids:, access_token:, 
   oauth_json = access_token.empty? ? '' : JSON.generate({ access_token: access_token })
   inputs = {
     url: au_fhir_url,
+    bundle_retrieve_method: 'fhir_server',
+    credentials: oauth_json,
     smart_credentials: oauth_json,
+    patient_id: patient_ids.split(',').first.to_s.strip,
     patient_ids: patient_ids,
+    profile: 'http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-bundle',
     healthcare_service_ids: 'hs-au-001',
     location_ids: 'loc-au-001',
     organization_ids: 'org-au-001',
@@ -198,7 +223,13 @@ def execute_au_core_suite(suite_id:, au_fhir_url:, patient_ids:, access_token:, 
   payload
 end
 
-runs = %w[au_core_v100 au_core_v200].map do |sid|
+only_suites = ENV.fetch('INFERNO_ONLY_SUITES', '').split(',').map(&:strip).reject(&:empty?)
+target_suites = %w[au_core_v100 au_core_v200 au_ps_v100 fast_security].select do |sid|
+  only_suites.empty? || only_suites.include?(sid)
+end
+raise "No AU/FAST suites matched INFERNO_ONLY_SUITES=#{only_suites.join(',')}" if target_suites.empty?
+
+runs = target_suites.map do |sid|
   execute_au_core_suite(
     suite_id: sid,
     au_fhir_url: au_fhir_url,

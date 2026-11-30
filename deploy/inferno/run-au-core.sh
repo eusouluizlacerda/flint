@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Headless HL7 AU Core (v1.0.0 & v2.0.0) Conformance Runner
-# Isolated from deploy/inferno/headless due to au_core_test_kit's tls_test_kit ~> 0.2.0 dependency.
+# Headless HL7 AU Core (v1.0.0 & v2.0.0), AU Patient Summary (v1.0.0), & FAST Security Conformance Runner
+# Isolated from deploy/inferno/headless due to au_core_test_kit (tls_test_kit ~> 0.2.0) and fast_security_test_kit (jwt ~> 2.3).
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -15,6 +15,7 @@ FLINT_AU_TENANT="${FLINT_AU_TENANT:-aucore}"
 FLINT_AU_FHIR_URL="${FLINT_AU_FHIR_URL:-${FLINT_BASE_URL}/fhir/r4/${FLINT_AU_TENANT}}"
 INFERNO_ARTIFACTS_DIR="${INFERNO_ARTIFACTS_DIR:-${REPO_ROOT}/artifacts/inferno-au-core}"
 VALIDATOR_BRIDGE_PORT="${VALIDATOR_BRIDGE_PORT:-14568}"
+INFERNO_ONLY_SUITES="${INFERNO_ONLY_SUITES:-}"
 
 mkdir -p "${INFERNO_ARTIFACTS_DIR}" "${AU_DIR}/data"
 
@@ -77,10 +78,11 @@ echo "==> Running AU Core Inferno SQLite migrations"
 rm -f "${AU_DIR}/data/inferno_au_ci.db" "${AU_DIR}/data/inferno_au_ci.db-shm" "${AU_DIR}/data/inferno_au_ci.db-wal"
 INFERNO_DB="${AU_DIR}/data/inferno_au_ci.db" ASYNC_JOBS="false" bundle exec inferno migrate >/dev/null
 
-echo "==> Executing HL7 AU Core v1.0.0 & v2.0.0 Inferno suites against ${FLINT_AU_FHIR_URL}"
+echo "==> Executing HL7 AU Core v1.0.0/v2.0.0, AU PS v1.0.0 & FAST Security Inferno suites against ${FLINT_AU_FHIR_URL}"
 INFERNO_DB="${AU_DIR}/data/inferno_au_ci.db" \
 ASYNC_JOBS="false" \
 INFERNO_DISABLE_TLS_TEST="true" \
+INFERNO_ONLY_SUITES="${INFERNO_ONLY_SUITES}" \
 FLINT_BASE_URL="${FLINT_BASE_URL}" \
 FLINT_AU_TENANT="${FLINT_AU_TENANT}" \
 FLINT_AU_FHIR_URL="${FLINT_AU_FHIR_URL}" \

@@ -2459,6 +2459,107 @@ var usCoreProfileSpecs = map[string]usCoreProfileSpec{
 		ResourceType:   "DiagnosticReport",
 		RequiredFields: []string{"status", "code", "subject"},
 	},
+	// HL7 AU Patient Summary (AU PS) v1.0.0 profiles
+	"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-bundle": {
+		Slug:           "au-ps-bundle",
+		ResourceType:   "Bundle",
+		RequiredFields: []string{"identifier", "type", "timestamp", "entry"},
+		CustomCheck: func(resType string, resMap map[string]any, outcome *Outcome) {
+			if bType, _ := resMap["type"].(string); bType != "document" {
+				outcome.AddError(CodeInvalid, "AU PS au-ps-bundle requires Bundle.type = 'document'", "Bundle.type")
+			}
+			entries, _ := resMap["entry"].([]any)
+			if len(entries) == 0 {
+				outcome.AddError(CodeRequired, "AU PS au-ps-bundle requires Composition as first entry", "Bundle.entry")
+				return
+			}
+			firstEntry, _ := entries[0].(map[string]any)
+			firstRes, _ := firstEntry["resource"].(map[string]any)
+			if rt, _ := firstRes["resourceType"].(string); rt != "Composition" {
+				outcome.AddError(CodeInvalid, "AU PS au-ps-bundle first entry must be a Composition resource", "Bundle.entry[0].resource")
+			}
+		},
+	},
+	"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-composition": {
+		Slug:           "au-ps-composition",
+		ResourceType:   "Composition",
+		RequiredFields: []string{"status", "type", "subject", "date", "author", "title", "section"},
+	},
+	"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-patient": {
+		Slug:           "au-ps-patient",
+		ResourceType:   "Patient",
+		RequiredFields: []string{"name"},
+	},
+	"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-allergyintolerance": {
+		Slug:           "au-ps-allergyintolerance",
+		ResourceType:   "AllergyIntolerance",
+		RequiredFields: []string{"code", "patient"},
+	},
+	"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-condition": {
+		Slug:           "au-ps-condition",
+		ResourceType:   "Condition",
+		RequiredFields: []string{"code", "subject"},
+	},
+	"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-encounter": {
+		Slug:           "au-ps-encounter",
+		ResourceType:   "Encounter",
+		RequiredFields: []string{"status", "class", "subject"},
+	},
+	"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-immunization": {
+		Slug:           "au-ps-immunization",
+		ResourceType:   "Immunization",
+		RequiredFields: []string{"status", "vaccineCode", "patient", "occurrence[x]"},
+	},
+	"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-medication": {
+		Slug:           "au-ps-medication",
+		ResourceType:   "Medication",
+		RequiredFields: []string{"code"},
+	},
+	"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-medicationrequest": {
+		Slug:           "au-ps-medicationrequest",
+		ResourceType:   "MedicationRequest",
+		RequiredFields: []string{"status", "intent", "medication[x]", "subject"},
+	},
+	"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-medicationstatement": {
+		Slug:           "au-ps-medicationstatement",
+		ResourceType:   "MedicationStatement",
+		RequiredFields: []string{"status", "medication[x]", "subject"},
+	},
+	"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-diagnosticresult-path": {
+		Slug:           "au-ps-diagnosticresult-path",
+		ResourceType:   "Observation",
+		RequiredFields: []string{"status", "category", "code", "subject"},
+	},
+	"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-smokingstatus": {
+		Slug:           "au-ps-smokingstatus",
+		ResourceType:   "Observation",
+		RequiredFields: []string{"status", "category", "code", "subject", "effective[x]"},
+	},
+	"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-organization": {
+		Slug:           "au-ps-organization",
+		ResourceType:   "Organization",
+		RequiredFields: []string{"name"},
+	},
+	"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-practitioner": {
+		Slug:           "au-ps-practitioner",
+		ResourceType:   "Practitioner",
+		RequiredFields: []string{"name"},
+	},
+	"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-practitionerrole": {
+		Slug:           "au-ps-practitionerrole",
+		ResourceType:   "PractitionerRole",
+		RequiredFields: []string{"practitioner|organization|code|specialty"},
+	},
+	"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-procedure": {
+		Slug:           "au-ps-procedure",
+		ResourceType:   "Procedure",
+		RequiredFields: []string{"status", "code", "subject"},
+	},
+	"http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-relatedperson": {
+		Slug:           "au-ps-relatedperson",
+		ResourceType:   "RelatedPerson",
+		RequiredFields: []string{"patient"},
+	},
 }
 
 func resolveUSQualityCoreProfileSpec(baseProf string) (usCoreProfileSpec, bool) {

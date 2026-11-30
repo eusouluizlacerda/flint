@@ -343,7 +343,7 @@ func (s *Server) handlePatientSHLinkIssue(w http.ResponseWriter, r *http.Request
 		})
 	}
 	if opts.IncludeIPS {
-		ipsBundle, ipsStatus, ipsCode, ipsMsg := s.assembleIPSSummaryBundle(r, tenant, patID)
+		ipsBundle, ipsStatus, ipsCode, ipsMsg := s.assembleIPSSummaryBundle(r, tenant, patID, "")
 		if ipsStatus != http.StatusOK {
 			writeOperationOutcome(w, ipsStatus, ipsCode, ipsMsg)
 			return

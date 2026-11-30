@@ -106,7 +106,7 @@ jobs:
           retention-days: 14
 
   inferno-au-core:
-    name: HL7 AU Core v1.0.0 & v2.0.0 Inferno Matrix [${{ matrix.store }}]
+    name: HL7 AU Core v1/v2 + AU PS v1 + FAST Security Inferno Matrix [${{ matrix.store }}]
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
