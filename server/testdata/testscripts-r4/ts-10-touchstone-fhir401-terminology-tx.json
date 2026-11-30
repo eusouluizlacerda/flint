@@ -1,0 +1,264 @@
+{
+  "resourceType": "TestScript",
+  "id": "ts-10-touchstone-fhir401-terminology-tx",
+  "url": "http://flint.fhir.org/TestScript/ts-10-touchstone-fhir401-terminology-tx",
+  "version": "0.7.3",
+  "name": "AEGISTouchstoneFHIR401TerminologyServices",
+  "title": "AEGIS Touchstone FHIR4-0-1-Terminology: CodeSystem ($lookup, $validate-code, $batch-validate-code), ValueSet ($expand, $validate-code) & ConceptMap/$translate",
+  "status": "active",
+  "contained": [
+    {
+      "resourceType": "CodeSystem",
+      "id": "cs-touchstone-10",
+      "url": "http://flint.fhir.org/CodeSystem/touchstone-ts10",
+      "version": "1.0.0",
+      "name": "TouchstoneTS10CodeSystem",
+      "status": "active",
+      "content": "complete",
+      "concept": [
+        {"code": "TS-ALPHA", "display": "Touchstone Alpha Code"},
+        {"code": "TS-BETA", "display": "Touchstone Beta Code"},
+        {"code": "TS-GAMMA", "display": "Touchstone Gamma Code"}
+      ]
+    },
+    {
+      "resourceType": "ValueSet",
+      "id": "vs-touchstone-10",
+      "url": "http://flint.fhir.org/ValueSet/touchstone-ts10",
+      "version": "1.0.0",
+      "name": "TouchstoneTS10ValueSet",
+      "status": "active",
+      "compose": {
+        "include": [
+          {"system": "http://flint.fhir.org/CodeSystem/touchstone-ts10"}
+        ]
+      }
+    },
+    {
+      "resourceType": "ConceptMap",
+      "id": "cm-touchstone-10",
+      "url": "http://flint.fhir.org/ConceptMap/touchstone-ts10",
+      "version": "1.0.0",
+      "name": "TouchstoneTS10ConceptMap",
+      "status": "active",
+      "sourceUri": "http://flint.fhir.org/ValueSet/touchstone-ts10",
+      "targetUri": "http://loinc.org/vs",
+      "group": [
+        {
+          "source": "http://flint.fhir.org/CodeSystem/touchstone-ts10",
+          "target": "http://loinc.org",
+          "element": [
+            {
+              "code": "TS-ALPHA",
+              "display": "Touchstone Alpha Code",
+              "target": [
+                {"code": "8867-4", "display": "Heart rate", "equivalence": "equivalent"}
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resourceType": "Parameters",
+      "id": "params-lookup",
+      "parameter": [
+        {"name": "system", "valueUri": "http://flint.fhir.org/CodeSystem/touchstone-ts10"},
+        {"name": "code", "valueCode": "TS-ALPHA"}
+      ]
+    },
+    {
+      "resourceType": "Parameters",
+      "id": "params-cs-validate-ok",
+      "parameter": [
+        {"name": "url", "valueUri": "http://flint.fhir.org/CodeSystem/touchstone-ts10"},
+        {"name": "code", "valueCode": "TS-BETA"}
+      ]
+    },
+    {
+      "resourceType": "Parameters",
+      "id": "params-cs-validate-miss",
+      "parameter": [
+        {"name": "url", "valueUri": "http://flint.fhir.org/CodeSystem/touchstone-ts10"},
+        {"name": "code", "valueCode": "DOES-NOT-EXIST"}
+      ]
+    },
+    {
+      "resourceType": "Parameters",
+      "id": "params-vs-validate",
+      "parameter": [
+        {"name": "url", "valueUri": "http://flint.fhir.org/ValueSet/touchstone-ts10"},
+        {"name": "system", "valueUri": "http://flint.fhir.org/CodeSystem/touchstone-ts10"},
+        {"name": "code", "valueCode": "TS-GAMMA"}
+      ]
+    },
+    {
+      "resourceType": "Parameters",
+      "id": "params-translate",
+      "parameter": [
+        {"name": "url", "valueUri": "http://flint.fhir.org/ConceptMap/touchstone-ts10"},
+        {"name": "system", "valueUri": "http://flint.fhir.org/CodeSystem/touchstone-ts10"},
+        {"name": "code", "valueCode": "TS-ALPHA"}
+      ]
+    },
+    {
+      "resourceType": "Parameters",
+      "id": "params-batch-validate",
+      "parameter": [
+        {"name": "url", "valueUri": "http://flint.fhir.org/CodeSystem/touchstone-ts10"},
+        {
+          "name": "validation",
+          "resource": {
+            "resourceType": "Parameters",
+            "parameter": [
+              {"name": "code", "valueCode": "TS-ALPHA"}
+            ]
+          }
+        },
+        {
+          "name": "validation",
+          "resource": {
+            "resourceType": "Parameters",
+            "parameter": [
+              {"name": "code", "valueCode": "UNKNOWN-CODE"}
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "fixture": [
+    {"id": "fx-cs", "autocreate": false, "autodelete": false, "resource": {"reference": "#cs-touchstone-10"}},
+    {"id": "fx-vs", "autocreate": false, "autodelete": false, "resource": {"reference": "#vs-touchstone-10"}},
+    {"id": "fx-cm", "autocreate": false, "autodelete": false, "resource": {"reference": "#cm-touchstone-10"}},
+    {"id": "fx-lookup", "autocreate": false, "autodelete": false, "resource": {"reference": "#params-lookup"}},
+    {"id": "fx-cs-val-ok", "autocreate": false, "autodelete": false, "resource": {"reference": "#params-cs-validate-ok"}},
+    {"id": "fx-cs-val-miss", "autocreate": false, "autodelete": false, "resource": {"reference": "#params-cs-validate-miss"}},
+    {"id": "fx-vs-val", "autocreate": false, "autodelete": false, "resource": {"reference": "#params-vs-validate"}},
+    {"id": "fx-translate", "autocreate": false, "autodelete": false, "resource": {"reference": "#params-translate"}},
+    {"id": "fx-batch-val", "autocreate": false, "autodelete": false, "resource": {"reference": "#params-batch-validate"}}
+  ],
+  "setup": {
+    "action": [
+      {
+        "operation": {
+          "type": {"system": "http://terminology.hl7.org/CodeSystem/testscript-operation-codes", "code": "create"},
+          "resource": "CodeSystem",
+          "encodeRequestUrl": true,
+          "sourceId": "fx-cs"
+        }
+      },
+      {"assert": {"response": "created", "warningOnly": false}},
+      {
+        "operation": {
+          "type": {"system": "http://terminology.hl7.org/CodeSystem/testscript-operation-codes", "code": "create"},
+          "resource": "ValueSet",
+          "encodeRequestUrl": true,
+          "sourceId": "fx-vs"
+        }
+      },
+      {"assert": {"response": "created", "warningOnly": false}},
+      {
+        "operation": {
+          "type": {"system": "http://terminology.hl7.org/CodeSystem/testscript-operation-codes", "code": "create"},
+          "resource": "ConceptMap",
+          "encodeRequestUrl": true,
+          "sourceId": "fx-cm"
+        }
+      },
+      {"assert": {"response": "created", "warningOnly": false}}
+    ]
+  },
+  "test": [
+    {
+      "name": "01-CodeSystemLookupAndValidateCode",
+      "description": "Touchstone Terminology: Execute CodeSystem/$lookup and CodeSystem/$validate-code (hit & miss).",
+      "action": [
+        {
+          "operation": {
+            "method": "post",
+            "url": "CodeSystem/$lookup",
+            "encodeRequestUrl": true,
+            "sourceId": "fx-lookup"
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"resource": "Parameters", "warningOnly": false}},
+        {"assert": {"expression": "Parameters.parameter.where(name = 'display').valueString", "operator": "equals", "value": "Touchstone Alpha Code", "warningOnly": false}},
+        {
+          "operation": {
+            "method": "post",
+            "url": "CodeSystem/$validate-code",
+            "encodeRequestUrl": true,
+            "sourceId": "fx-cs-val-ok"
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"resource": "Parameters", "warningOnly": false}},
+        {"assert": {"expression": "Parameters.parameter.where(name = 'result').valueBoolean", "operator": "equals", "value": "true", "warningOnly": false}},
+        {
+          "operation": {
+            "method": "post",
+            "url": "CodeSystem/$validate-code",
+            "encodeRequestUrl": true,
+            "sourceId": "fx-cs-val-miss"
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"resource": "Parameters", "warningOnly": false}},
+        {"assert": {"expression": "Parameters.parameter.where(name = 'result').valueBoolean", "operator": "equals", "value": "false", "warningOnly": false}}
+      ]
+    },
+    {
+      "name": "02-ValueSetExpandValidateConceptMapTranslateAndBatchValidate",
+      "description": "Touchstone Terminology: Execute ValueSet/$expand (filter+count), ValueSet/$validate-code, ConceptMap/$translate, and CodeSystem/$batch-validate-code.",
+      "action": [
+        {
+          "operation": {
+            "method": "get",
+            "url": "ValueSet/$expand?url=http://flint.fhir.org/ValueSet/touchstone-ts10&filter=Beta&count=5",
+            "encodeRequestUrl": true
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"resource": "ValueSet", "warningOnly": false}},
+        {"assert": {"expression": "ValueSet.expansion.total", "operator": "equals", "value": "1", "warningOnly": false}},
+        {"assert": {"expression": "ValueSet.expansion.contains[0].code", "operator": "equals", "value": "TS-BETA", "warningOnly": false}},
+        {
+          "operation": {
+            "method": "post",
+            "url": "ValueSet/$validate-code",
+            "encodeRequestUrl": true,
+            "sourceId": "fx-vs-val"
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"resource": "Parameters", "warningOnly": false}},
+        {"assert": {"expression": "Parameters.parameter.where(name = 'result').valueBoolean", "operator": "equals", "value": "true", "warningOnly": false}},
+        {
+          "operation": {
+            "method": "post",
+            "url": "ConceptMap/$translate",
+            "encodeRequestUrl": true,
+            "sourceId": "fx-translate"
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"resource": "Parameters", "warningOnly": false}},
+        {"assert": {"expression": "Parameters.parameter.where(name = 'result').valueBoolean", "operator": "equals", "value": "true", "warningOnly": false}},
+        {
+          "operation": {
+            "method": "post",
+            "url": "CodeSystem/$batch-validate-code",
+            "encodeRequestUrl": true,
+            "sourceId": "fx-batch-val"
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"resource": "Parameters", "warningOnly": false}},
+        {"assert": {"expression": "Parameters.parameter[0].resource.parameter.where(name = 'result').valueBoolean", "operator": "equals", "value": "true", "warningOnly": false}},
+        {"assert": {"expression": "Parameters.parameter[1].resource.parameter.where(name = 'result').valueBoolean", "operator": "equals", "value": "false", "warningOnly": false}}
+      ]
+    }
+  ]
+}

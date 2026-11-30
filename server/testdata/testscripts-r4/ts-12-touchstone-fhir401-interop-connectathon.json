@@ -1,0 +1,180 @@
+{
+  "resourceType": "TestScript",
+  "id": "ts-12-touchstone-fhir401-interop-connectathon",
+  "url": "http://flint.fhir.org/TestScript/ts-12-touchstone-fhir401-interop-connectathon",
+  "version": "0.7.3",
+  "name": "AEGISTouchstoneFHIR401InteropConnectathon",
+  "title": "AEGIS Touchstone FHIR4-0-1-Interop: Subscriptions $status, SMART Health Links ($shlink), SQL-on-FHIR ViewDefinition/$run & C-CDA $ccda",
+  "status": "active",
+  "contained": [
+    {
+      "resourceType": "Patient",
+      "id": "pat-interop-12",
+      "active": true,
+      "gender": "male",
+      "birthDate": "1974-11-08",
+      "identifier": [
+        {"system": "http://flint.fhir.org/sid/touchstone-mrn", "value": "TS12-PAT-001"}
+      ],
+      "name": [
+        {"use": "official", "family": "TouchstoneInterop", "given": ["Cedric"]}
+      ]
+    },
+    {
+      "resourceType": "Observation",
+      "id": "obs-interop-12",
+      "status": "final",
+      "category": [
+        {
+          "coding": [
+            {"system": "http://terminology.hl7.org/CodeSystem/observation-category", "code": "vital-signs", "display": "Vital Signs"}
+          ]
+        }
+      ],
+      "code": {
+        "coding": [
+          {"system": "http://loinc.org", "code": "8867-4", "display": "Heart rate"}
+        ]
+      },
+      "subject": {"reference": "Patient/${interopPatId}"},
+      "effectiveDateTime": "2026-04-02T14:20:00Z",
+      "valueQuantity": {
+        "value": 68,
+        "unit": "/min",
+        "system": "http://unitsofmeasure.org",
+        "code": "/min"
+      }
+    },
+    {
+      "resourceType": "Subscription",
+      "id": "sub-interop-12",
+      "status": "requested",
+      "reason": "Touchstone R4 Subscription monitor",
+      "criteria": "Observation?code=http://loinc.org|8867-4",
+      "channel": {
+        "type": "websocket",
+        "payload": "application/fhir+json"
+      }
+    },
+    {
+      "resourceType": "Parameters",
+      "id": "params-shlink-12",
+      "parameter": [
+        {"name": "label", "valueString": "Touchstone Interop SHLink"},
+        {"name": "includeIps", "valueBoolean": true}
+      ]
+    },
+    {
+      "resourceType": "Parameters",
+      "id": "params-viewrun-12",
+      "parameter": [
+        {
+          "name": "viewJson",
+          "valueString": "{\"resourceType\":\"ViewDefinition\",\"name\":\"ts12_patient_view\",\"status\":\"active\",\"resource\":\"Patient\",\"select\":[{\"column\":[{\"name\":\"id\",\"path\":\"id\",\"type\":\"id\"},{\"name\":\"family\",\"path\":\"name.family\",\"type\":\"string\"}]}]}"
+        }
+      ]
+    }
+  ],
+  "fixture": [
+    {"id": "fx-pat", "autocreate": false, "autodelete": false, "resource": {"reference": "#pat-interop-12"}},
+    {"id": "fx-obs", "autocreate": false, "autodelete": false, "resource": {"reference": "#obs-interop-12"}},
+    {"id": "fx-sub", "autocreate": false, "autodelete": false, "resource": {"reference": "#sub-interop-12"}},
+    {"id": "fx-shlink", "autocreate": false, "autodelete": false, "resource": {"reference": "#params-shlink-12"}},
+    {"id": "fx-viewrun", "autocreate": false, "autodelete": false, "resource": {"reference": "#params-viewrun-12"}}
+  ],
+  "variable": [
+    {"name": "interopPatId", "expression": "Patient.id", "sourceId": "resp-pat-create"},
+    {"name": "interopSubId", "expression": "Subscription.id", "sourceId": "resp-sub-create"}
+  ],
+  "setup": {
+    "action": [
+      {
+        "operation": {
+          "type": {"system": "http://terminology.hl7.org/CodeSystem/testscript-operation-codes", "code": "create"},
+          "resource": "Patient",
+          "encodeRequestUrl": true,
+          "responseId": "resp-pat-create",
+          "sourceId": "fx-pat"
+        }
+      },
+      {"assert": {"response": "created", "warningOnly": false}},
+      {
+        "operation": {
+          "type": {"system": "http://terminology.hl7.org/CodeSystem/testscript-operation-codes", "code": "create"},
+          "resource": "Observation",
+          "encodeRequestUrl": true,
+          "sourceId": "fx-obs"
+        }
+      },
+      {"assert": {"response": "created", "warningOnly": false}},
+      {
+        "operation": {
+          "type": {"system": "http://terminology.hl7.org/CodeSystem/testscript-operation-codes", "code": "create"},
+          "resource": "Subscription",
+          "encodeRequestUrl": true,
+          "responseId": "resp-sub-create",
+          "sourceId": "fx-sub"
+        }
+      },
+      {"assert": {"response": "created", "warningOnly": false}}
+    ]
+  },
+  "test": [
+    {
+      "name": "01-SubscriptionBackportStatusAndSHLink",
+      "description": "Touchstone Interop: Verify Subscription/$status searchset Bundle and Patient/{id}/$shlink issuance.",
+      "action": [
+        {
+          "operation": {
+            "method": "get",
+            "url": "Subscription/$status",
+            "encodeRequestUrl": true
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"resource": "Bundle", "warningOnly": false}},
+        {"assert": {"expression": "Bundle.type", "operator": "equals", "value": "searchset", "warningOnly": false}},
+        {"assert": {"expression": "Bundle.total", "operator": "greaterThan", "value": "0", "warningOnly": false}},
+        {
+          "operation": {
+            "method": "post",
+            "url": "Patient/${interopPatId}/$shlink",
+            "encodeRequestUrl": true,
+            "sourceId": "fx-shlink"
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"resource": "Parameters", "warningOnly": false}},
+        {"assert": {"expression": "Parameters.parameter.where(name = 'shlink').valueUri", "operator": "notEmpty", "warningOnly": false}}
+      ]
+    },
+    {
+      "name": "02-SQLOnFHIRViewDefinitionRunAndCCDAExport",
+      "description": "Touchstone Interop: Verify SQL-on-FHIR ViewDefinition/$run rows and Patient/{id}/$ccda C-CDA R2.1 export.",
+      "action": [
+        {
+          "operation": {
+            "method": "post",
+            "url": "ViewDefinition/$run",
+            "accept": "application/json",
+            "encodeRequestUrl": true,
+            "sourceId": "fx-viewrun"
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"contentType": "application/json", "warningOnly": false}},
+        {"assert": {"headerField": "X-Flint-Storage-Model", "operator": "equals", "value": "zero-json-proto3", "warningOnly": false}},
+        {
+          "operation": {
+            "method": "get",
+            "url": "Patient/${interopPatId}/$ccda",
+            "accept": "application/cda+xml",
+            "encodeRequestUrl": true
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"contentType": "cda+xml", "warningOnly": false}}
+      ]
+    }
+  ]
+}

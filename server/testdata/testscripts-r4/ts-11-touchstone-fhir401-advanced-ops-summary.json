@@ -1,0 +1,195 @@
+{
+  "resourceType": "TestScript",
+  "id": "ts-11-touchstone-fhir401-advanced-ops-summary",
+  "url": "http://flint.fhir.org/TestScript/ts-11-touchstone-fhir401-advanced-ops-summary",
+  "version": "0.7.3",
+  "name": "AEGISTouchstoneFHIR401AdvancedOpsAndSummary",
+  "title": "AEGIS Touchstone FHIR4-0-1-Advanced: FHIRPath Patch, $everything, IPS & AU PS $summary, and $validate",
+  "status": "active",
+  "contained": [
+    {
+      "resourceType": "Patient",
+      "id": "pat-adv-11",
+      "active": true,
+      "gender": "female",
+      "birthDate": "1989-08-22",
+      "identifier": [
+        {"system": "http://flint.fhir.org/sid/touchstone-mrn", "value": "TS11-PAT-001"}
+      ],
+      "name": [
+        {"use": "official", "family": "TouchstoneSummary", "given": ["Beatrice"]}
+      ]
+    },
+    {
+      "resourceType": "Observation",
+      "id": "obs-adv-11",
+      "status": "final",
+      "category": [
+        {
+          "coding": [
+            {"system": "http://terminology.hl7.org/CodeSystem/observation-category", "code": "vital-signs", "display": "Vital Signs"}
+          ]
+        }
+      ],
+      "code": {
+        "coding": [
+          {"system": "http://loinc.org", "code": "8867-4", "display": "Heart rate"}
+        ]
+      },
+      "subject": {"reference": "Patient/${advPatId}"},
+      "effectiveDateTime": "2026-04-01T10:15:00Z",
+      "valueQuantity": {
+        "value": 72,
+        "unit": "/min",
+        "system": "http://unitsofmeasure.org",
+        "code": "/min"
+      }
+    },
+    {
+      "resourceType": "Condition",
+      "id": "cond-adv-11",
+      "clinicalStatus": {
+        "coding": [
+          {"system": "http://terminology.hl7.org/CodeSystem/condition-clinical", "code": "active"}
+        ]
+      },
+      "verificationStatus": {
+        "coding": [
+          {"system": "http://terminology.hl7.org/CodeSystem/condition-ver-status", "code": "confirmed"}
+        ]
+      },
+      "code": {
+        "coding": [
+          {"system": "http://snomed.info/sct", "code": "38341003", "display": "Hypertensive disorder"}
+        ]
+      },
+      "subject": {"reference": "Patient/${advPatId}"}
+    },
+    {
+      "resourceType": "Parameters",
+      "id": "patch-adv-11",
+      "parameter": [
+        {
+          "name": "operation",
+          "part": [
+            {"name": "type", "valueCode": "replace"},
+            {"name": "path", "valueString": "Patient.birthDate"},
+            {"name": "value", "valueDate": "1989-08-23"}
+          ]
+        }
+      ]
+    }
+  ],
+  "fixture": [
+    {"id": "fx-pat", "autocreate": false, "autodelete": false, "resource": {"reference": "#pat-adv-11"}},
+    {"id": "fx-obs", "autocreate": false, "autodelete": false, "resource": {"reference": "#obs-adv-11"}},
+    {"id": "fx-cond", "autocreate": false, "autodelete": false, "resource": {"reference": "#cond-adv-11"}},
+    {"id": "fx-patch", "autocreate": false, "autodelete": false, "resource": {"reference": "#patch-adv-11"}}
+  ],
+  "variable": [
+    {"name": "advPatId", "expression": "Patient.id", "sourceId": "resp-pat-create"}
+  ],
+  "setup": {
+    "action": [
+      {
+        "operation": {
+          "type": {"system": "http://terminology.hl7.org/CodeSystem/testscript-operation-codes", "code": "create"},
+          "resource": "Patient",
+          "encodeRequestUrl": true,
+          "responseId": "resp-pat-create",
+          "sourceId": "fx-pat"
+        }
+      },
+      {"assert": {"response": "created", "warningOnly": false}},
+      {
+        "operation": {
+          "type": {"system": "http://terminology.hl7.org/CodeSystem/testscript-operation-codes", "code": "create"},
+          "resource": "Observation",
+          "encodeRequestUrl": true,
+          "sourceId": "fx-obs"
+        }
+      },
+      {"assert": {"response": "created", "warningOnly": false}},
+      {
+        "operation": {
+          "type": {"system": "http://terminology.hl7.org/CodeSystem/testscript-operation-codes", "code": "create"},
+          "resource": "Condition",
+          "encodeRequestUrl": true,
+          "sourceId": "fx-cond"
+        }
+      },
+      {"assert": {"response": "created", "warningOnly": false}}
+    ]
+  },
+  "test": [
+    {
+      "name": "01-FHIRPathPatchAndEverything",
+      "description": "Touchstone Advanced: Execute FHIRPath Parameters PATCH on Patient and verify Patient/{id}/$everything.",
+      "action": [
+        {
+          "operation": {
+            "type": {"system": "http://terminology.hl7.org/CodeSystem/testscript-operation-codes", "code": "patch"},
+            "resource": "Patient",
+            "contentType": "json",
+            "encodeRequestUrl": true,
+            "sourceId": "fx-patch",
+            "targetId": "resp-pat-create"
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"resource": "Patient", "warningOnly": false}},
+        {"assert": {"expression": "Patient.birthDate", "operator": "equals", "value": "1989-08-23", "warningOnly": false}},
+        {
+          "operation": {
+            "method": "get",
+            "url": "Patient/${advPatId}/$everything",
+            "encodeRequestUrl": true
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"resource": "Bundle", "warningOnly": false}},
+        {"assert": {"expression": "Bundle.type", "operator": "equals", "value": "searchset", "warningOnly": false}},
+        {"assert": {"expression": "Bundle.total", "operator": "greaterThan", "value": "2", "warningOnly": false}}
+      ]
+    },
+    {
+      "name": "02-IPSAUPSSummaryAndValidate",
+      "description": "Touchstone Advanced: Execute IPS $summary, AU PS $summary?profile=..., and Patient/$validate.",
+      "action": [
+        {
+          "operation": {
+            "method": "get",
+            "url": "Patient/${advPatId}/$summary",
+            "encodeRequestUrl": true
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"resource": "Bundle", "warningOnly": false}},
+        {"assert": {"expression": "Bundle.type", "operator": "equals", "value": "document", "warningOnly": false}},
+        {"assert": {"expression": "Bundle.entry[0].resource.resourceType", "operator": "equals", "value": "Composition", "warningOnly": false}},
+        {
+          "operation": {
+            "method": "get",
+            "url": "Patient/${advPatId}/$summary?profile=http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-bundle",
+            "encodeRequestUrl": true
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"resource": "Bundle", "warningOnly": false}},
+        {"assert": {"expression": "Bundle.type", "operator": "equals", "value": "document", "warningOnly": false}},
+        {"assert": {"expression": "Bundle.meta.profile[0]", "operator": "equals", "value": "http://hl7.org.au/fhir/ps/StructureDefinition/au-ps-bundle", "warningOnly": false}},
+        {
+          "operation": {
+            "method": "post",
+            "url": "Patient/$validate",
+            "encodeRequestUrl": true,
+            "sourceId": "fx-pat"
+          }
+        },
+        {"assert": {"response": "okay", "warningOnly": false}},
+        {"assert": {"resource": "OperationOutcome", "warningOnly": false}},
+        {"assert": {"expression": "OperationOutcome.issue.where(severity = 'error' or severity = 'fatal').count()", "operator": "equals", "value": "0", "warningOnly": false}}
+      ]
+    }
+  ]
+}
