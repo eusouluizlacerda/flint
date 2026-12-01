@@ -174,6 +174,9 @@ func (s *Server) handleBundle(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(bodyID, "urn:uuid:") {
 			bodyID = ""
 		}
+		if existingID := s.conditionalCreateMatchID(r, tenant, resType, method, entry.Request); existingID != "" {
+			resID = existingID
+		}
 		if resID == "" {
 			resID = bodyID
 		}
@@ -1344,6 +1347,30 @@ func (s *Server) handleBundle(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/fhir+json; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(responseBundle)
+}
+
+// conditionalCreateMatchID returns the id of the single stored resource that a POST entry's
+// ifNoneExist matches, so urn:uuid: references to that entry resolve to the stored resource
+// instead of an id that the conditional create will never write.
+func (s *Server) conditionalCreateMatchID(r *http.Request, tenant, resType, method string, req *bundleEntryRequest) string {
+	if s.store == nil || method != "POST" || req == nil || strings.TrimSpace(req.IfNoneExist) == "" {
+		return ""
+	}
+	params, err := store.ParseIfNoneExist(tenant, resType, req.IfNoneExist)
+	if err != nil {
+		return ""
+	}
+	if secCtx, ok := auth.FromContext(r.Context()); ok && auth.IsPatientRestricted(secCtx) {
+		if err := validateAndScopeIfNoneExistForPatient(&params, resType, cleanID(secCtx.GetPatientId()), secCtx.GetPatientId()); err != nil {
+			return ""
+		}
+	}
+	params.Count = 2
+	found, err := s.store.Search(r.Context(), params)
+	if err != nil || found.Total != 1 || len(found.Matches) != 1 {
+		return ""
+	}
+	return found.Matches[0].ResID
 }
 
 func (s *Server) buildProtoBundleResponse(bundleType string, entries []map[string]any) ([]byte, error) {
