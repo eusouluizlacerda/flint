@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1896,6 +1898,7 @@ func (s *Server) evaluateComposeConceptSetStrict(ctx context.Context, tenant str
 		parentsByCode := buildCodeSystemParentsMap(csAll)
 		// Validate filters up-front
 		compiledRegex := make([]*regexp.Regexp, len(rawFilters))
+		filters := slices.Clone(rawFilters)
 		for idx, rf := range rawFilters {
 			fm, ok := rf.(map[string]any)
 			if !ok {
@@ -1941,7 +1944,8 @@ func (s *Server) evaluateComposeConceptSetStrict(ctx context.Context, tenant str
 				}
 			}
 			if op == "is-a" || op == "descendent-of" || op == "descendant-of" || op == "is-not-a" || op == "child-of" || op == "generalizes" {
-				if _, ok := codeExistsInCS(csAll, val, csMeta.isCaseSensitive()); !ok {
+				stored, ok := codeExistsInCS(csAll, val, csMeta.isCaseSensitive())
+				if !ok {
 					return nil, &txEvalError{
 						HTTPStatus:  http.StatusUnprocessableEntity,
 						IssueCode:   "code-invalid",
@@ -1949,6 +1953,12 @@ func (s *Server) evaluateComposeConceptSetStrict(ctx context.Context, tenant str
 						MessageID:   "VALUESET_EXPANSION_FILTER_UNKNOWN_CODE_ERROR",
 						Message:     fmt.Sprintf("The filter %s %s %s did not match any known code in %s", prop, op, val, sys),
 					}
+				}
+				if stored.Code != val {
+					// The hierarchy is keyed by the stored code, so a filter value in another case must match it.
+					withStoredCode := maps.Clone(fm)
+					withStoredCode["value"] = stored.Code
+					filters[idx] = withStoredCode
 				}
 			}
 			if op == "regex" {
@@ -1968,7 +1978,7 @@ func (s *Server) evaluateComposeConceptSetStrict(ctx context.Context, tenant str
 
 		for _, c := range csAll {
 			matchedAll := true
-			for idx, rf := range rawFilters {
+			for idx, rf := range filters {
 				fm, ok := rf.(map[string]any)
 				if !ok {
 					continue
@@ -3212,7 +3222,8 @@ func (s *Server) evaluateValidateCode(ctx context.Context, tenant, mode, resID, 
 				outP = append(outP, map[string]any{"name": "status", "valueCode": "deprecated"})
 			}
 		}
-		if lastCSErr == nil && lastCSMeta.Version != "" {
+		// A code that the code system does not define has no version to report.
+		if lastCSErr == nil && lastInCS && lastCSMeta.Version != "" {
 			outP = append(outP, map[string]any{"name": "version", "valueString": lastCSMeta.Version})
 		} else if candidates[0].Version != "" {
 			outP = append(outP, map[string]any{"name": "version", "valueString": candidates[0].Version})

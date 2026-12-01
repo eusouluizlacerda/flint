@@ -890,10 +890,11 @@ func (s *Server) handleCodeSystemSubsumes(w http.ResponseWriter, r *http.Request
 	ec := req.evalContext()
 	ctx := withTxEvalContext(r.Context(), ec)
 	csMeta, csConcepts, csErr := s.resolveCodeSystemFull(ctx, tenant, csID, systemURL, inlineRes)
+	var conceptA, conceptB terminologyConcept
 	var foundA, foundB bool
 	if csErr == nil {
-		_, foundA = codeExistsInCS(csConcepts, codeA, csMeta.isCaseSensitive())
-		_, foundB = codeExistsInCS(csConcepts, codeB, csMeta.isCaseSensitive())
+		conceptA, foundA = codeExistsInCS(csConcepts, codeA, csMeta.isCaseSensitive())
+		conceptB, foundB = codeExistsInCS(csConcepts, codeB, csMeta.isCaseSensitive())
 	}
 
 	if s.txClient != nil && csID == "" && inlineRes == nil && len(req.TxResources) == 0 && !s.isCompleteLocalCodeSystem(ctx, tenant, "", systemURL) {
@@ -931,11 +932,12 @@ func (s *Server) handleCodeSystemSubsumes(w http.ResponseWriter, r *http.Request
 
 	parentsMap := buildCodeSystemParentsMap(csConcepts)
 	outcome := "not-subsumed"
-	if codeA == codeB || (!csMeta.isCaseSensitive() && strings.EqualFold(codeA, codeB)) {
+	// The hierarchy is keyed by the stored codes, which differ in case from the request in a case-insensitive system.
+	if conceptA.Code == conceptB.Code {
 		outcome = "equivalent"
-	} else if codeIsAncestorOrEqual(codeA, codeB, parentsMap, false) {
+	} else if codeIsAncestorOrEqual(conceptA.Code, conceptB.Code, parentsMap, false) {
 		outcome = "subsumes"
-	} else if codeIsAncestorOrEqual(codeB, codeA, parentsMap, false) {
+	} else if codeIsAncestorOrEqual(conceptB.Code, conceptA.Code, parentsMap, false) {
 		outcome = "subsumed-by"
 	}
 
