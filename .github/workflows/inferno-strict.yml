@@ -49,6 +49,8 @@ jobs:
         image: infernocommunity/inferno-resource-validator:latest
         env:
           SESSION_CACHE_DURATION: "-1"
+          # tx.fhir.org refuses a request over 10 MB from a client that has no terminology cache id.
+          TERMINOLOGY_CLIENT_USE_CACHE_ID: "true"
         ports:
           - 3500:3500
     steps:
